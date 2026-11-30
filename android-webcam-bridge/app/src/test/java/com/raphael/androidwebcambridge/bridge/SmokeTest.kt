@@ -22,8 +22,6 @@ class SmokeTest {
         assertTrue(label.isNotBlank())
     }
 
-
-
     @Test
     fun relayUrlUsesResolvedDnsSdAddressAndPort() {
         assertEquals("http://192.168.1.25:3000", relayUrlForAddress("192.168.1.25", 3000))

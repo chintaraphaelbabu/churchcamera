@@ -1,0 +1,16 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /obs-relay
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: gradle
+    directory: /android-webcam-bridge
+    schedule:
+      interval: weekly
