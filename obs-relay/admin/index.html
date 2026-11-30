@@ -1,112 +1,421 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OBS Cameras</title>
+<title>Camera Control</title>
 <style>
-  :root{color-scheme:dark}
-  body{margin:0;font-family:system-ui,sans-serif;background:#080e18;color:#e5eefb;min-height:100vh}
-  h1{margin:0;font-size:16px;font-weight:600}
-  .header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap}
-  .obs-dot{width:10px;height:10px;border-radius:50%;display:inline-block}
-  .obs-dot.ok{background:#4ade80}
-  .obs-dot.ko{background:#ef4444}
-  .grid{display:flex;flex-wrap:wrap;gap:12px;padding:16px}
-  .card{flex:1 1 280px;border-radius:14px;padding:16px;display:flex;align-items:center;gap:14px;min-width:0;transition:opacity .3s;background:#0f1729;border:1px solid rgba(255,255,255,.08)}
-  .card.stale{opacity:.4}
-  .dot{width:32px;height:32px;border-radius:50%;flex-shrink:0}
-  .dot.PROGRAM{background:#ef4444;box-shadow:0 0 20px #ef444488}
-  .dot.PREVIEW{background:#f59e0b;box-shadow:0 0 20px #f59e0b88}
-  .dot.IDLE{background:#4ade80}
-  .dot.offline{background:#475569}
-  .info{min-width:0}
-  .name{font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .status{font-size:13px;margin-top:2px;font-weight:600}
-  .status.PROGRAM{color:#ef4444}
-  .status.PREVIEW{color:#f59e0b}
-  .status.IDLE{color:#4ade80}
-  .status.offline{color:#94a3b8}
-  .small{font-size:11px;color:#64748b;margin-top:4px;word-break:break-all}
-  .small.hint{color:#fbbf24}
-  .auto-badge{display:inline-block;margin-left:6px;padding:1px 5px;border-radius:999px;border:1px solid rgba(56,189,248,.5);background:rgba(56,189,248,.12);color:#7dd3fc;font-size:9px;font-weight:700;letter-spacing:.06em;vertical-align:middle}
-  .empty{text-align:center;padding:60px 16px;color:#94a3b8;width:100%}
-  .empty h2{font-size:18px;margin:0 0 8px;color:#64748b}
-  .director{display:flex;align-items:center;gap:16px;padding:16px;border-bottom:1px solid rgba(255,255,255,.08)}
-  .director-mic{width:220px;height:72px;border:0;border-radius:12px;background:#ef4444;color:#fff;font-size:20px;font-weight:800;cursor:pointer;box-shadow:0 8px 24px #ef444455;user-select:none;touch-action:none}
-  .director-mic.active{background:#22c55e;box-shadow:0 8px 24px #22c55e55}
-  .director-status{color:#94a3b8;font-size:13px}
+  /* ── Reset & tokens ───────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg:        #080e18;
+    --surface:   #0f1729;
+    --border:    rgba(255,255,255,.08);
+    --text:      #e5eefb;
+    --text-dim:  #64748b;
+    --text-mid:  #94a3b8;
+    --program:   #ef4444;
+    --preview:   #f59e0b;
+    --idle:      #4ade80;
+    --offline:   #475569;
+    --ptt-idle:  #1e3a5f;
+    --ptt-live:  #16a34a;
+    --radius:    8px;
+    --mono:      ui-monospace, 'Cascadia Code', 'JetBrains Mono', monospace;
+  }
+  body {
+    font-family: system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.4;
+  }
+
+  /* ── Top header bar ───────────────────────────────────────────── */
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .topbar-title { font-size: 13px; font-weight: 600; color: var(--text-mid); letter-spacing: .04em; text-transform: uppercase; }
+  .conn-pill {
+    display: flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 999px;
+    border: 1px solid var(--border);
+    font-size: 12px; font-weight: 600; font-family: var(--mono); letter-spacing: .04em;
+    white-space: nowrap;
+  }
+  .conn-pill .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .conn-pill.ok .dot { background: var(--idle); }
+  .conn-pill.ko .dot { background: var(--program); }
+  .conn-pill.ok { color: var(--idle); border-color: rgba(74,222,128,.2); }
+  .conn-pill.ko { color: var(--program); border-color: rgba(239,68,68,.2); }
+
+  /* PROGRAM / PREVIEW scene slots */
+  .scene-slots { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+  .scene-slot {
+    display: flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: var(--radius);
+    font-size: 12px; font-family: var(--mono); font-weight: 700; letter-spacing: .06em;
+  }
+  .scene-slot .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .scene-slot.pgm { background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.3); color: var(--program); }
+  .scene-slot.pgm .dot { background: var(--program); }
+  .scene-slot.pvw { background: rgba(245,158,11,.10); border: 1px solid rgba(245,158,11,.25); color: var(--preview); }
+  .scene-slot.pvw .dot { background: var(--preview); }
+  .scene-slot.none { color: var(--text-dim); border: 1px solid var(--border); }
+
+  .cam-count { font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+  .relay-addr { font-size: 11px; color: var(--text-dim); font-family: var(--mono); white-space: nowrap; }
+
+  /* ── Director strip ───────────────────────────────────────────── */
+  .director {
+    display: flex; align-items: center; gap: 14px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .ptt-btn {
+    position: relative;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    min-width: 180px; height: 56px;
+    border: 0; border-radius: var(--radius);
+    background: var(--ptt-idle);
+    color: #fff;
+    font-size: 15px; font-weight: 700; letter-spacing: .02em;
+    cursor: pointer;
+    user-select: none; touch-action: none;
+    transition: background .15s, box-shadow .15s;
+    box-shadow: 0 2px 8px rgba(0,0,0,.4);
+  }
+  .ptt-btn::before {
+    content: '';
+    display: inline-block; width: 10px; height: 10px;
+    border-radius: 50%; background: rgba(255,255,255,.4); flex-shrink: 0;
+  }
+  .ptt-btn.active {
+    background: var(--ptt-live);
+    box-shadow: 0 0 24px rgba(22,163,74,.5);
+    animation: pulse 1s ease-in-out infinite;
+  }
+  .ptt-btn.active::before { background: #fff; }
+  .ptt-btn.error { background: #7f1d1d; }
+  @keyframes pulse { 0%,100%{ box-shadow:0 0 20px rgba(22,163,74,.4);} 50%{ box-shadow:0 0 36px rgba(22,163,74,.7);} }
+  .ptt-status { font-size: 12px; color: var(--text-mid); min-width: 100px; }
+  .ptt-status.live { color: var(--idle); font-weight: 600; }
+  .ptt-status.err  { color: var(--program); }
+
+  /* ── Camera grid ──────────────────────────────────────────────── */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 10px;
+    padding: 14px 16px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0;
+    overflow: hidden;
+    transition: opacity .3s;
+    display: flex;
+    flex-direction: column;
+  }
+  .card.stale { opacity: .4; }
+
+  /* left-edge tally stripe */
+  .card-inner {
+    display: flex; align-items: stretch; gap: 0;
+    flex: 1;
+  }
+  .tally-stripe {
+    width: 4px; flex-shrink: 0;
+    border-radius: 0;
+    background: var(--offline);
+    transition: background .2s, box-shadow .2s;
+  }
+  .card.PROGRAM .tally-stripe { background: var(--program); box-shadow: 2px 0 12px rgba(239,68,68,.5); }
+  .card.PREVIEW .tally-stripe { background: var(--preview); box-shadow: 2px 0 10px rgba(245,158,11,.4); }
+  .card.IDLE    .tally-stripe { background: var(--idle); }
+  .card.offline .tally-stripe { background: var(--offline); }
+
+  .card-body {
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 14px;
+    flex: 1; min-width: 0;
+  }
+
+  /* tally indicator dot */
+  .tally-dot {
+    width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
+    background: var(--offline);
+    transition: background .2s, box-shadow .2s;
+  }
+  .card.PROGRAM .tally-dot { background: var(--program); box-shadow: 0 0 16px rgba(239,68,68,.6); }
+  .card.PREVIEW .tally-dot { background: var(--preview); box-shadow: 0 0 14px rgba(245,158,11,.5); }
+  .card.IDLE    .tally-dot { background: var(--idle); }
+  .card.offline .tally-dot { background: var(--offline); }
+
+  .card-info { min-width: 0; flex: 1; }
+  .cam-name {
+    font-size: 16px; font-weight: 700;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .cam-state {
+    font-size: 11px; font-weight: 700; letter-spacing: .08em;
+    font-family: var(--mono); margin-top: 2px;
+  }
+  .cam-state.PROGRAM { color: var(--program); }
+  .cam-state.PREVIEW { color: var(--preview); }
+  .cam-state.IDLE    { color: var(--idle); }
+  .cam-state.offline { color: var(--text-dim); }
+
+  .cam-meta {
+    font-size: 11px; color: var(--text-dim); margin-top: 5px;
+    font-family: var(--mono); display: flex; gap: 8px; flex-wrap: wrap;
+  }
+  .cam-meta .chip {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 1px 5px; border-radius: 4px;
+    background: rgba(255,255,255,.04); border: 1px solid var(--border);
+  }
+  .cam-meta .chip.warn { color: #fbbf24; border-color: rgba(251,191,36,.2); }
+
+  .auto-badge {
+    display: inline-block; margin-left: 5px;
+    padding: 1px 5px; border-radius: 999px;
+    border: 1px solid rgba(56,189,248,.4); background: rgba(56,189,248,.10);
+    color: #7dd3fc; font-size: 9px; font-weight: 700; letter-spacing: .06em;
+    vertical-align: middle;
+  }
+
+  /* ── Empty state ──────────────────────────────────────────────── */
+  .empty {
+    grid-column: 1/-1; text-align: center;
+    padding: 60px 16px; color: var(--text-mid);
+  }
+  .empty h2 { font-size: 16px; color: var(--text-dim); margin-bottom: 6px; }
 
 </style>
 </head>
 <body>
-<div class="header"><span class="obs-dot" id="obsDot"></span><h1 id="obsLabel">Connecting...</h1><span style="font-size:13px;color:#64748b" id="countLabel"></span><span style="font-size:12px;color:#94a3b8;margin-left:auto" id="relayLabel"></span></div>
-<div class="director"><button class="director-mic" id="directorMic">Hold to speak to all phones</button><span class="director-status" id="directorStatus">Ready</span></div>
-<div class="grid" id="grid"></div>
-<script>
-// ponytail: single-file status panel, SSE primary + setInterval fallback, zero deps
-const grid=document.getElementById('grid'),obsDot=document.getElementById('obsDot'),obsLabel=document.getElementById('obsLabel'),countLabel=document.getElementById('countLabel'),relayLabel=document.getElementById('relayLabel');
-const LABELS={PROGRAM:'LIVE',PREVIEW:'PREVIEW',IDLE:'READY'};
 
-function render(data){
-  if(!data)return;
-  const ok=!!data.connected;
-  obsDot.className='obs-dot '+(ok?'ok':'ko');
-  obsLabel.textContent=ok?'OBS Connected · '+(data.programScene||'?')+(data.previewScene?' / Preview: '+data.previewScene:''):'OBS Disconnected';
-  const list=data.devices||[];
-  countLabel.textContent=list.length+' camera'+(list.length!==1?'s':'');
-  relayLabel.textContent=data.relayAddress?'Relay: '+data.relayAddress+':'+location.port:'';
-  if(!list.length){grid.innerHTML='<div class="empty"><h2>No cameras registered</h2><p>Phones will appear here once they register with the relay.</p></div>';return}
-  grid.innerHTML=list.map(d=>{
-    const state=d.state||'IDLE';
-    const fresh=d.fresh!==false;
-    const dotClass=fresh?state:'offline';
-    const label=fresh?LABELS[state]||'READY':'NO SIGNAL';
-    const streamHint=d.url?'authenticated stream URL is on the phone':(d.name||d.sourceName||'');
-    const lat=d.latencyMs; const latStr=lat!=null?(lat<1?'<1ms':lat<10?lat+'ms':Math.round(lat)+'ms'):'?';
-    const bat=d.batteryLevel>=0?d.batteryLevel+'%':'';
-    const autoBadge=d.sourceNameAuto?'<span class="auto-badge">AUTO</span>':'';
-    const needsSource=fresh&&(d.sourceDefault===true||(!d.sourceNameAuto&&(!d.sourceName||d.sourceName===d.name)));
-    const detail=needsSource?'set source name in phone dashboard':(streamHint?streamHint+' · ':'')+latStr+(bat?' · '+bat:'');
-    return '<div class="card'+(fresh?'':' stale')+'"><div class="dot '+dotClass+'"></div><div class="info"><div class="name">'+(d.sourceName||'?')+autoBadge+'</div><div class="status '+dotClass+'">'+label+'</div><div class="small'+(needsSource?' hint':'')+'">'+detail+'</div></div></div>'
+<!-- Top bar -->
+<div class="topbar">
+  <span class="topbar-title">Camera Control</span>
+  <div class="conn-pill ko" id="connPill"><span class="dot"></span><span id="connLabel">Connecting…</span></div>
+  <div class="scene-slots">
+    <div class="scene-slot none" id="pgmSlot"><span class="dot"></span><span id="pgmLabel">PGM —</span></div>
+    <div class="scene-slot none" id="pvwSlot"><span class="dot"></span><span id="pvwLabel">PVW —</span></div>
+  </div>
+  <span class="cam-count" id="countLabel"></span>
+  <span class="relay-addr" id="relayLabel"></span>
+</div>
+
+<!-- Director PTT strip -->
+<div class="director">
+  <button class="ptt-btn" id="pttBtn">Hold to talk</button>
+  <span class="ptt-status" id="pttStatus">Ready — push and hold to broadcast to all cameras</span>
+</div>
+
+<!-- Camera cards -->
+<div class="grid" id="grid"></div>
+
+<script>
+// ── DOM refs ─────────────────────────────────────────────────────
+const grid       = document.getElementById('grid');
+const connPill   = document.getElementById('connPill');
+const connLabel  = document.getElementById('connLabel');
+const pgmSlot    = document.getElementById('pgmSlot');
+const pgmLabel   = document.getElementById('pgmLabel');
+const pvwSlot    = document.getElementById('pvwSlot');
+const pvwLabel   = document.getElementById('pvwLabel');
+const countLabel = document.getElementById('countLabel');
+const relayLabel = document.getElementById('relayLabel');
+const pttBtn     = document.getElementById('pttBtn');
+const pttStatus  = document.getElementById('pttStatus');
+
+// ── Render ───────────────────────────────────────────────────────
+const STATE_LABEL = { PROGRAM: 'LIVE', PREVIEW: 'PREVIEW', IDLE: 'READY' };
+
+function fmtAge(ms) {
+  if (ms == null) return '';
+  const s = Math.round(ms / 1000);
+  if (s < 60)  return s + 's ago';
+  const m = Math.round(s / 60);
+  if (m < 60)  return m + 'm ago';
+  return Math.round(m / 60) + 'h ago';
+}
+
+function render(data) {
+  if (!data) return;
+
+  // connection pill
+  const ok = !!data.connected;
+  connPill.className = 'conn-pill ' + (ok ? 'ok' : 'ko');
+  connLabel.textContent = ok ? 'OBS Connected' : 'OBS Disconnected';
+
+  // scene slots
+  if (ok && data.programScene) {
+    pgmSlot.className = 'scene-slot pgm';
+    pgmLabel.textContent = 'PGM  ' + data.programScene;
+  } else {
+    pgmSlot.className = 'scene-slot none';
+    pgmLabel.textContent = 'PGM —';
+  }
+  if (ok && data.previewScene) {
+    pvwSlot.className = 'scene-slot pvw';
+    pvwLabel.textContent = 'PVW  ' + data.previewScene;
+  } else {
+    pvwSlot.className = 'scene-slot none';
+    pvwLabel.textContent = 'PVW —';
+  }
+
+  const list = data.devices || [];
+  countLabel.textContent = list.length + ' camera' + (list.length !== 1 ? 's' : '');
+  relayLabel.textContent = data.relayAddress ? data.relayAddress + ':' + location.port : '';
+
+  if (!list.length) {
+    grid.innerHTML = '<div class="empty"><h2>No cameras registered</h2><p>Phones appear here once they connect to the relay.</p></div>';
+    return;
+  }
+
+  grid.innerHTML = list.map(d => {
+    const state    = d.state || 'IDLE';
+    const fresh    = d.fresh !== false;
+    const cls      = fresh ? state : 'offline';
+    const stateLabel = fresh ? (STATE_LABEL[state] || 'READY') : 'NO SIGNAL';
+
+    const lat   = d.latencyMs;
+    const latStr = lat != null ? (lat < 1 ? '<1ms' : lat < 10 ? lat + 'ms' : Math.round(lat) + 'ms') : null;
+    const bat   = d.batteryLevel >= 0 ? d.batteryLevel + '%' : null;
+    const ageMs = d.lastSeen ? Date.now() - d.lastSeen : null;
+
+    const needsSource = fresh && (d.sourceDefault === true || (!d.sourceNameAuto && (!d.sourceName || d.sourceName === d.name)));
+    const autoBadge   = d.sourceNameAuto ? '<span class="auto-badge">AUTO</span>' : '';
+
+    // meta chips
+    const chips = [];
+    if (needsSource)  chips.push('<span class="chip warn">⚠ set source name</span>');
+    if (latStr)       chips.push('<span class="chip">' + latStr + '</span>');
+    if (bat)          chips.push('<span class="chip">' + bat + '</span>');
+    if (!fresh && ageMs != null) chips.push('<span class="chip">' + fmtAge(ageMs) + '</span>');
+
+    return `<div class="card ${cls}">
+  <div class="card-inner">
+    <div class="tally-stripe"></div>
+    <div class="card-body">
+      <div class="tally-dot"></div>
+      <div class="card-info">
+        <div class="cam-name">${d.sourceName || '?'}${autoBadge}</div>
+        <div class="cam-state ${cls}">${stateLabel}</div>
+        ${chips.length ? '<div class="cam-meta">' + chips.join('') + '</div>' : ''}
+      </div>
+    </div>
+  </div>
+</div>`;
   }).join('');
 }
 
-function fetchData(){fetch('/api/diagnostics').then(r=>r.json()).then(render).catch(()=>{})}
-const directorMic=document.getElementById('directorMic'),directorStatus=document.getElementById('directorStatus');
-let directorAudio=null,directorStream=null,directorNode=null,directorSending=Promise.resolve();
-function stopDirectorMic(){
-  directorNode?.disconnect(); directorNode=null;
-  directorStream?.getTracks().forEach(t=>t.stop()); directorStream=null;
-  directorMic.classList.remove('active'); directorMic.textContent='Hold to speak to all phones'; directorStatus.textContent='Ready';
-}
-directorMic.onpointerdown=async (event)=>{
-  event.preventDefault();
-  if(directorNode)return;
-  try{
-    directorAudio=directorAudio||new AudioContext({sampleRate:44100});
-    await directorAudio.resume();
-    directorStream=await navigator.mediaDevices.getUserMedia({audio:true});
-    directorMic.classList.add('active'); directorMic.textContent='Speaking to all phones'; directorStatus.textContent='Release to stop';
-    const source=directorAudio.createMediaStreamSource(directorStream);
-    directorNode=directorAudio.createScriptProcessor(2048,1,1);
-    directorNode.onaudioprocess=(event)=>{
-      const input=event.inputBuffer.getChannelData(0),pcm=new Int16Array(input.length);
-      for(let i=0;i<input.length;i++)pcm[i]=Math.max(-32768,Math.min(32767,input[i]*32768*1.5));
-      const data=btoa(String.fromCharCode(...new Uint8Array(pcm.buffer)));
-      directorSending=directorSending.then(()=>fetch('/api/audio/broadcast',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data})})).catch(()=>{});
-    };
-    source.connect(directorNode); directorNode.connect(directorAudio.destination);
-  }catch(error){directorStatus.textContent='Microphone unavailable';console.error('director-mic',error)}
-};
-directorMic.onpointerup=directorMic.onpointercancel=stopDirectorMic;
-// ponytail: SSE primary, 10s poll fallback — never stale, no reconnect logic
-const es=new EventSource('/events');
-es.addEventListener('state',e=>{try{render(JSON.parse(e.data))}catch(_){}});
-es.onerror=()=>{};
-setInterval(fetchData,10000);
+// ── Data fetching (SSE primary, 10s poll fallback) ────────────────
+function fetchData() { fetch('/api/diagnostics').then(r => r.json()).then(render).catch(() => {}); }
+const es = new EventSource('/events');
+es.addEventListener('state', e => { try { render(JSON.parse(e.data)); } catch (_) {} });
+es.onerror = () => {};
+setInterval(fetchData, 10000);
 fetchData();
 
+// ── Director PTT (AudioWorklet with ScriptProcessor fallback) ─────
+let audioCtx = null, micStream = null, sending = Promise.resolve();
+
+function stopPtt() {
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  if (audioCtx)  { audioCtx.close().catch(() => {}); audioCtx = null; }
+  pttBtn.classList.remove('active', 'error');
+  pttBtn.textContent = 'Hold to talk';
+  pttStatus.className = 'ptt-status';
+  pttStatus.textContent = 'Ready — push and hold to broadcast to all cameras';
+}
+
+async function startPtt() {
+  if (micStream) return; // already open
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioCtx  = new AudioContext({ sampleRate: 44100 });
+    await audioCtx.resume();
+
+    pttBtn.classList.add('active');
+    pttBtn.textContent = 'Speaking…';
+    pttStatus.className = 'ptt-status live';
+    pttStatus.textContent = 'Broadcasting to all cameras — release to stop';
+
+    const src = audioCtx.createMediaStreamSource(micStream);
+
+    function sendPcm(float32) {
+      const pcm  = new Int16Array(float32.length);
+      for (let i = 0; i < float32.length; i++)
+        pcm[i] = Math.max(-32768, Math.min(32767, float32[i] * 32768 * 1.5));
+      const data = btoa(String.fromCharCode(...new Uint8Array(pcm.buffer)));
+      sending = sending.then(() =>
+        fetch('/api/audio/broadcast', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data }),
+        })
+      ).catch(() => {});
+    }
+
+    // Prefer AudioWorklet; ScriptProcessor only as last resort
+    if (audioCtx.audioWorklet) {
+      const blob = new Blob([`
+        class PcmSender extends AudioWorkletProcessor {
+          constructor() { super(); this._buf = []; }
+          process(inputs) {
+            const ch = inputs[0]?.[0];
+            if (!ch) return true;
+            this._buf.push(...ch);
+            if (this._buf.length >= 2048) {
+              this.port.postMessage(new Float32Array(this._buf.splice(0, 2048)));
+            }
+            return true;
+          }
+        }
+        registerProcessor('pcm-sender', PcmSender);
+      `], { type: 'application/javascript' });
+      const url = URL.createObjectURL(blob);
+      await audioCtx.audioWorklet.addModule(url);
+      URL.revokeObjectURL(url);
+      const worklet = new AudioWorkletNode(audioCtx, 'pcm-sender');
+      worklet.port.onmessage = e => sendPcm(e.data);
+      src.connect(worklet);
+    } else {
+      // Legacy path: ScriptProcessor (deprecated but still functional)
+      const sp = audioCtx.createScriptProcessor(2048, 1, 1);
+      sp.onaudioprocess = e => sendPcm(e.inputBuffer.getChannelData(0));
+      src.connect(sp);
+      sp.connect(audioCtx.destination);
+    }
+  } catch (err) {
+    console.error('PTT error', err);
+    stopPtt();
+    pttBtn.classList.add('error');
+    pttBtn.textContent = 'Mic unavailable';
+    pttStatus.className = 'ptt-status err';
+    pttStatus.textContent = err.name === 'NotAllowedError'
+      ? 'Microphone permission denied — allow mic access and retry'
+      : 'Could not open microphone: ' + (err.message || err.name);
+    setTimeout(() => pttBtn.classList.remove('error'), 3000);
+  }
+}
+
+pttBtn.addEventListener('pointerdown', e => { e.preventDefault(); startPtt(); });
+pttBtn.addEventListener('pointerup',   stopPtt);
+pttBtn.addEventListener('pointercancel', stopPtt);
 </script>
 </body>
 </html>

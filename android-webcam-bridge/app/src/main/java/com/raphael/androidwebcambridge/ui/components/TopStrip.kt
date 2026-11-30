@@ -1,5 +1,6 @@
 package com.raphael.androidwebcambridge.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -7,9 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,10 +29,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.raphael.androidwebcambridge.bridge.BridgeState
+import com.raphael.androidwebcambridge.bridge.TallyState
+import com.raphael.androidwebcambridge.ui.theme.CamColors
 
 @Composable
 fun TopStrip(
@@ -38,10 +45,9 @@ fun TopStrip(
     onPttRelease: () -> Unit = {},
 ) {
     Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top,
     ) {
@@ -68,27 +74,31 @@ fun PttButton(
     onRelease: () -> Unit,
 ) {
     Surface(
-        color = if (speaking) Color(0xFFEF4444) else Color(0x990F172A),
+        color = if (speaking) CamColors.Red else CamColors.HUD,
         shape = CircleShape,
-        modifier =
-            Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        onPress()
-                        try {
-                            // ponytail: wait for release, no slop or timeout
-                            while (awaitPointerEvent().changes.any { it.pressed });
-                        } finally {
-                            onRelease()
-                        }
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    onPress()
+                    try {
+                        // ponytail: wait for release, no slop or timeout
+                        while (awaitPointerEvent().changes.any { it.pressed }) { /* spin */ }
+                    } finally {
+                        onRelease()
                     }
-                },
+                }
+            },
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.Mic, contentDescription = "Push to Talk", tint = Color.White, modifier = Modifier.size(20.dp))
+            Icon(
+                Icons.Filled.Mic,
+                contentDescription = "Push to Talk",
+                tint = if (speaking) Color.White else CamColors.TextSecondary,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
@@ -100,19 +110,18 @@ private fun CircleButton(
     contentDescription: String,
 ) {
     Surface(
-        color = Color(0x990F172A),
+        color = CamColors.HUD,
         shape = CircleShape,
-        modifier =
-            Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onClick),
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = Color.White,
+                tint = CamColors.TextSecondary,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -122,55 +131,102 @@ private fun CircleButton(
 @Composable
 private fun TopInfoBar(state: BridgeState) {
     Surface(
-        color = Color(0x990F172A),
-        shape = RoundedCornerShape(16.dp),
+        color = CamColors.HUD,
+        shape = RoundedCornerShape(12.dp),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            // Camera label row
+            val lensLabel = state.lensDisplayName.ifBlank { "CAM" }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                InfoBadge(text = state.settings.resolutionPreset.label)
-                InfoBadge(text = "ISO ${state.settings.iso}")
-                InfoBadge(text = "${state.settings.frameRate} FPS")
+                Text(
+                    text = lensLabel.uppercase(),
+                    color = CamColors.TextPrimary,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp,
+                )
+                // thin vertical rule
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(12.dp)
+                        .background(CamColors.TextDim),
+                )
+                InfoCapsule(text = state.settings.resolutionPreset.label)
+                InfoCapsule(text = "${state.settings.frameRate} FPS")
+                InfoCapsule(text = if (state.settings.iso == 0) "ISO AUTO" else "ISO ${state.settings.iso}")
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(top = 4.dp),
-            ) {
-                if (state.serverRunning) {
-                    StatusBadge(text = "SERVER STARTED", color = Color(0xFF00FF37))
-                }
-                if (state.tallyState != com.raphael.androidwebcambridge.bridge.TallyState.IDLE || state.connectedClients > 0) {
-                    StatusBadge(text = "TALLY RUNNING", color = Color(0xFF00FF37))
+            // Status row
+            val hasStatus = state.serverRunning
+                    || state.tallyState != TallyState.IDLE
+                    || state.connectedClients > 0
+
+            if (hasStatus) {
+                Spacer(modifier = Modifier.height(5.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (state.serverRunning) {
+                        StatusPip(text = "SERVER", color = CamColors.Green)
+                    }
+                    if (state.connectedClients > 0) {
+                        StatusPip(
+                            text = "${state.connectedClients} CLIENT${if (state.connectedClients != 1) "S" else ""}",
+                            color = CamColors.Green,
+                        )
+                    }
+                    if (state.tallyState != TallyState.IDLE) {
+                        val tallyColor = when (state.tallyState) {
+                            TallyState.PROGRAM -> CamColors.Red
+                            TallyState.PREVIEW -> CamColors.Green
+                            else -> CamColors.Amber
+                        }
+                        StatusPip(text = state.tallyState.name, color = tallyColor)
+                    }
                 }
             }
         }
     }
 }
 
+/** Monospace label badge — camera params */
 @Composable
-private fun StatusBadge(
-    text: String,
-    color: Color,
-) {
+private fun InfoCapsule(text: String) {
     Text(
         text = text,
-        color = color,
+        color = CamColors.TextSecondary,
         style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 1.sp,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.5.sp,
     )
 }
 
+/** Coloured dot + uppercase status label */
 @Composable
-private fun InfoBadge(text: String) {
-    Text(
-        text = text,
-        color = Color(0xFFCBD5E1),
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Medium,
-    )
+private fun StatusPip(text: String, color: Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .background(color, shape = CircleShape),
+        )
+        Text(
+            text = text,
+            color = color,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp,
+        )
+    }
 }

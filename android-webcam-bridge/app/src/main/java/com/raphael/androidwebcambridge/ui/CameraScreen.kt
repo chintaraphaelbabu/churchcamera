@@ -312,13 +312,6 @@ fun CameraScreen() {
         modifier =
             Modifier
                 .fillMaxSize()
-                .then(
-                    when (state.tallyState) {
-                        TallyState.PROGRAM -> Modifier.border(8.dp, Color(0xFFEF4444), RectangleShape)
-                        TallyState.PREVIEW -> Modifier.border(6.dp, Color(0xFFF59E0B), RectangleShape)
-                        else -> Modifier.border(2.dp, Color(0xFF10B981).copy(alpha = 0.3f), RectangleShape)
-                    },
-                )
                 .pointerInput(Unit) {
                     var triggered = false
                     detectHorizontalDragGestures(
@@ -412,14 +405,22 @@ fun CameraScreen() {
         // Focus tap/lock indicator
         focusPos?.let { pos ->
             Canvas(modifier = Modifier.fillMaxSize()) {
-                if (focusLocked) {
-                    drawRect(Color(0xFF4ADE80), Offset(pos.x - 30f, pos.y - 30f), Size(60f, 60f), style = Stroke(2f))
-                    drawLine(Color(0xFF4ADE80), Offset(pos.x - 4f, pos.y), Offset(pos.x + 4f, pos.y), strokeWidth = 2f)
-                } else {
-                    drawCircle(Color(0xFF4ADE80), 20f, pos, style = Stroke(2f))
-                    drawLine(Color(0xFF4ADE80), Offset(pos.x - 25f, pos.y), Offset(pos.x + 25f, pos.y), strokeWidth = 1.5f)
-                    drawLine(Color(0xFF4ADE80), Offset(pos.x, pos.y - 25f), Offset(pos.x, pos.y + 25f), strokeWidth = 1.5f)
-                }
+                val arm = 20f      // length of each bracket arm
+                val gap = 30f      // half-size of the bracket box
+                val sw = 2.5f
+                val color = if (focusLocked) Color(0xFFF59E0B) else Color(0xFF4ADE80)
+                // Top-left corner
+                drawLine(color, Offset(pos.x - gap, pos.y - gap), Offset(pos.x - gap + arm, pos.y - gap), strokeWidth = sw)
+                drawLine(color, Offset(pos.x - gap, pos.y - gap), Offset(pos.x - gap, pos.y - gap + arm), strokeWidth = sw)
+                // Top-right corner
+                drawLine(color, Offset(pos.x + gap, pos.y - gap), Offset(pos.x + gap - arm, pos.y - gap), strokeWidth = sw)
+                drawLine(color, Offset(pos.x + gap, pos.y - gap), Offset(pos.x + gap, pos.y - gap + arm), strokeWidth = sw)
+                // Bottom-left corner
+                drawLine(color, Offset(pos.x - gap, pos.y + gap), Offset(pos.x - gap + arm, pos.y + gap), strokeWidth = sw)
+                drawLine(color, Offset(pos.x - gap, pos.y + gap), Offset(pos.x - gap, pos.y + gap - arm), strokeWidth = sw)
+                // Bottom-right corner
+                drawLine(color, Offset(pos.x + gap, pos.y + gap), Offset(pos.x + gap - arm, pos.y + gap), strokeWidth = sw)
+                drawLine(color, Offset(pos.x + gap, pos.y + gap), Offset(pos.x + gap, pos.y + gap - arm), strokeWidth = sw)
             }
         }
 
