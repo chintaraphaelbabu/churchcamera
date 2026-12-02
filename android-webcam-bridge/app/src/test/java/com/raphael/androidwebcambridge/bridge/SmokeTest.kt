@@ -25,7 +25,7 @@ class SmokeTest {
     @Test
     fun relayUrlUsesResolvedDnsSdAddressAndPort() {
         assertEquals("http://192.168.1.25:3000", relayUrlForAddress("192.168.1.25", 3000))
-        assertEquals("http://[fe80::1234%25wlan0]:3000", relayUrlForAddress("fe80::1234%wlan0", 3000))
+        assertEquals(null, relayUrlForAddress("fe80::1234%wlan0", 3000))
     }
 
     @Test
