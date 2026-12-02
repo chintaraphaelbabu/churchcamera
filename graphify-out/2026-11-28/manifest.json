@@ -1,0 +1,290 @@
+{
+  ".opencode/opencode-swarm.json": {
+    "mtime": 1795846154.4831316,
+    "seen": 1795860298.4043083,
+    "ast_hash": "c443b04d0fc26b0a5a4573a78e0082a1",
+    "semantic_hash": "c443b04d0fc26b0a5a4573a78e0082a1"
+  },
+  "android-webcam-bridge/app/build.gradle.kts": {
+    "mtime": 1795846154.4891367,
+    "seen": 1795860298.404313,
+    "ast_hash": "83052fedf5d18fe902ac1540802e7ee4",
+    "semantic_hash": "83052fedf5d18fe902ac1540802e7ee4"
+  },
+  "android-webcam-bridge/app/release/baselineProfiles/0/app-release.dm": {
+    "mtime": 1795846154.4907625,
+    "seen": 1795860298.4043157,
+    "ast_hash": "5043ad4db00d0f612e1acd0f68fb53fb",
+    "semantic_hash": "5043ad4db00d0f612e1acd0f68fb53fb"
+  },
+  "android-webcam-bridge/app/release/baselineProfiles/1/app-release.dm": {
+    "mtime": 1795846154.4907625,
+    "seen": 1795860298.4043167,
+    "ast_hash": "ea29bc84cb7b1a2445ec5681a4bcd9f2",
+    "semantic_hash": "ea29bc84cb7b1a2445ec5681a4bcd9f2"
+  },
+  "android-webcam-bridge/app/release/output-metadata.json": {
+    "mtime": 1795846154.4907625,
+    "seen": 1795860298.4043176,
+    "ast_hash": "1a904edf51fb73fbe3aefdfc7371e42b",
+    "semantic_hash": "1a904edf51fb73fbe3aefdfc7371e42b"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/MainActivity.kt": {
+    "mtime": 1795846154.4979234,
+    "seen": 1795860298.4043188,
+    "ast_hash": "c1db69db26ca1f57c4c4e53323f80e3b",
+    "semantic_hash": "c1db69db26ca1f57c4c4e53323f80e3b"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/bridge/BridgeHtmlAssets.kt": {
+    "mtime": 1795846154.4979234,
+    "seen": 1795860298.4043195,
+    "ast_hash": "5fb28792276d734488eb3f7575c9bb13",
+    "semantic_hash": "5fb28792276d734488eb3f7575c9bb13"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/bridge/BridgeModels.kt": {
+    "mtime": 1795846154.5008569,
+    "seen": 1795860298.4043205,
+    "ast_hash": "db71e3148c319de6b083422a1ee76d2f",
+    "semantic_hash": "db71e3148c319de6b083422a1ee76d2f"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/bridge/BridgeViewModel.kt": {
+    "mtime": 1795846154.501866,
+    "seen": 1795860298.4043212,
+    "ast_hash": "e1451b51b7eab8699f4914fe5ae1d8cf",
+    "semantic_hash": "e1451b51b7eab8699f4914fe5ae1d8cf"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/bridge/CameraSessionController.kt": {
+    "mtime": 1795846154.5037937,
+    "seen": 1795860298.4043221,
+    "ast_hash": "ef19d2e38808049452b0d78d11ba2a7e",
+    "semantic_hash": "ef19d2e38808049452b0d78d11ba2a7e"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/bridge/ForegroundService.kt": {
+    "mtime": 1795846154.5037937,
+    "seen": 1795860298.4043229,
+    "ast_hash": "12f911a282257e9d46f882e3b199d66d",
+    "semantic_hash": "12f911a282257e9d46f882e3b199d66d"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/bridge/LocalBridgeServer.kt": {
+    "mtime": 1795846154.5037937,
+    "seen": 1795860298.4043238,
+    "ast_hash": "e652662e128927be2cc5495c1569e18f",
+    "semantic_hash": "e652662e128927be2cc5495c1569e18f"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/bridge/NetworkUtils.kt": {
+    "mtime": 1795846154.5037937,
+    "seen": 1795860298.4043245,
+    "ast_hash": "9b72b3eced808f7f1eb673154d7cd388",
+    "semantic_hash": "9b72b3eced808f7f1eb673154d7cd388"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/bridge/RelayDiscovery.kt": {
+    "mtime": 1795846154.5037937,
+    "seen": 1795860298.4043255,
+    "ast_hash": "107883ab99c8c3530dd177cd97a9f796",
+    "semantic_hash": "107883ab99c8c3530dd177cd97a9f796"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/bridge/RelayManager.kt": {
+    "mtime": 1795846154.5037937,
+    "seen": 1795860298.4043262,
+    "ast_hash": "8f790af570519d333e60c3088f259311",
+    "semantic_hash": "8f790af570519d333e60c3088f259311"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/ui/CameraScreen.kt": {
+    "mtime": 1795846154.5037937,
+    "seen": 1795860298.404327,
+    "ast_hash": "452123546693357c81c74fdac7eb972a",
+    "semantic_hash": "452123546693357c81c74fdac7eb972a"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/ui/components/BottomStrip.kt": {
+    "mtime": 1795846154.510085,
+    "seen": 1795860298.4043279,
+    "ast_hash": "295e2e8b5471ab7bbe591fb0a3a0a15a",
+    "semantic_hash": "295e2e8b5471ab7bbe591fb0a3a0a15a"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/ui/components/ConnectionDetailsDrawer.kt": {
+    "mtime": 1795846154.510085,
+    "seen": 1795860298.4043288,
+    "ast_hash": "2fab0f57a295e52b01a1e42a5f5c1305",
+    "semantic_hash": "2fab0f57a295e52b01a1e42a5f5c1305"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/ui/components/FocusRail.kt": {
+    "mtime": 1795846154.510085,
+    "seen": 1795860298.4043295,
+    "ast_hash": "2752a6f901bf0f131b5b0d7b3acc0cff",
+    "semantic_hash": "2752a6f901bf0f131b5b0d7b3acc0cff"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/ui/components/OverlayControl.kt": {
+    "mtime": 1795846154.510085,
+    "seen": 1795860298.4043303,
+    "ast_hash": "0b53f6ef0ca22f2b78016e4e33a15518",
+    "semantic_hash": "0b53f6ef0ca22f2b78016e4e33a15518"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/ui/components/PermissionGate.kt": {
+    "mtime": 1795846154.510085,
+    "seen": 1795860298.404331,
+    "ast_hash": "f899362d747bc78f02c1b7e255a8477e",
+    "semantic_hash": "f899362d747bc78f02c1b7e255a8477e"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/ui/components/SelectionTray.kt": {
+    "mtime": 1795846154.510085,
+    "seen": 1795860298.4043317,
+    "ast_hash": "468d3fe6471af735ae6a4a4bf6ef9b26",
+    "semantic_hash": "468d3fe6471af735ae6a4a4bf6ef9b26"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/ui/components/SettingsTray.kt": {
+    "mtime": 1795846154.5145643,
+    "seen": 1795860298.404333,
+    "ast_hash": "06eb2d14f5a6222244187eec14f4ed6e",
+    "semantic_hash": "06eb2d14f5a6222244187eec14f4ed6e"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/ui/components/TopStrip.kt": {
+    "mtime": 1795846154.5145643,
+    "seen": 1795860298.404334,
+    "ast_hash": "b7aa4753b94f089f5c116dd71e7361ed",
+    "semantic_hash": "b7aa4753b94f089f5c116dd71e7361ed"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/ui/components/VerticalSlider.kt": {
+    "mtime": 1795846154.5145643,
+    "seen": 1795860298.4043345,
+    "ast_hash": "27ae0f517fa15964cb85c7759443ec77",
+    "semantic_hash": "27ae0f517fa15964cb85c7759443ec77"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/ui/components/ZoomRail.kt": {
+    "mtime": 1795846154.5145643,
+    "seen": 1795860298.4043355,
+    "ast_hash": "be8fe849704d5bcff9c3f652a8e3d474",
+    "semantic_hash": "be8fe849704d5bcff9c3f652a8e3d474"
+  },
+  "android-webcam-bridge/app/src/main/java/com/raphael/androidwebcambridge/ui/theme/Theme.kt": {
+    "mtime": 1795846154.517413,
+    "seen": 1795860298.4043365,
+    "ast_hash": "496b475e2a63fe0a906fbcdb6db294fc",
+    "semantic_hash": "496b475e2a63fe0a906fbcdb6db294fc"
+  },
+  "android-webcam-bridge/app/src/test/java/com/raphael/androidwebcambridge/bridge/SmokeTest.kt": {
+    "mtime": 1795846154.5275383,
+    "seen": 1795860298.4043372,
+    "ast_hash": "95123b1914977954c042eb212763fcb6",
+    "semantic_hash": "95123b1914977954c042eb212763fcb6"
+  },
+  "android-webcam-bridge/build.gradle.kts": {
+    "mtime": 1795846154.5295484,
+    "seen": 1795860298.404338,
+    "ast_hash": "69d5e587e062de3eab5b640a75158fcc",
+    "semantic_hash": "69d5e587e062de3eab5b640a75158fcc"
+  },
+  "android-webcam-bridge/gradlew": {
+    "mtime": 1795846154.5351763,
+    "seen": 1795860298.4043386,
+    "ast_hash": "4f7a8a3a765f6f751d47568dc3bb913f",
+    "semantic_hash": "4f7a8a3a765f6f751d47568dc3bb913f"
+  },
+  "android-webcam-bridge/settings.gradle.kts": {
+    "mtime": 1795846154.5361755,
+    "seen": 1795860298.4043398,
+    "ast_hash": "8e3d959c61ba7c303872803aec818d27",
+    "semantic_hash": "8e3d959c61ba7c303872803aec818d27"
+  },
+  "obs-relay/eslint.config.js": {
+    "mtime": 1795846154.5606983,
+    "seen": 1795860298.4043405,
+    "ast_hash": "37c7c984c06eb5d5c94025f092f6b7ed",
+    "semantic_hash": "37c7c984c06eb5d5c94025f092f6b7ed"
+  },
+  "obs-relay/obs-relay.lua": {
+    "mtime": 1795846154.567422,
+    "seen": 1795860298.4043412,
+    "ast_hash": "d56af825f4528e130e459aefaa15a5ab",
+    "semantic_hash": "d56af825f4528e130e459aefaa15a5ab"
+  },
+  "obs-relay/package.json": {
+    "mtime": 1795846154.5684283,
+    "seen": 1795860298.404342,
+    "ast_hash": "ba75fc001a9e9a977c9373cf8c913906",
+    "semantic_hash": "ba75fc001a9e9a977c9373cf8c913906"
+  },
+  "obs-relay/relay.js": {
+    "mtime": 1795846154.569427,
+    "seen": 1795860298.404343,
+    "ast_hash": "46e889e3ce6c3b18af0e1914496b84db",
+    "semantic_hash": "46e889e3ce6c3b18af0e1914496b84db"
+  },
+  "obs-relay/test/smoke.js": {
+    "mtime": 1795846154.5704274,
+    "seen": 1795860298.4043436,
+    "ast_hash": "d3d8218565d0e8dced4d4bb09e7bb40f",
+    "semantic_hash": "d3d8218565d0e8dced4d4bb09e7bb40f"
+  },
+  "selfimprove-loop.ps1": {
+    "mtime": 1795846154.5704274,
+    "seen": 1795860298.4043443,
+    "ast_hash": "f3cbcee4ea83265cebfa09ba41e4b04b",
+    "semantic_hash": "f3cbcee4ea83265cebfa09ba41e4b04b"
+  },
+  "HOWTO.md": {
+    "mtime": 1795846663.9459603,
+    "seen": 1795860298.404345,
+    "ast_hash": "55de1148778bd24186244bbdfd62764d",
+    "semantic_hash": "55de1148778bd24186244bbdfd62764d"
+  },
+  "README.md": {
+    "mtime": 1795846639.3009367,
+    "seen": 1795860298.4043458,
+    "ast_hash": "1a44846af10bc50e6af19a8605c40919",
+    "semantic_hash": "1a44846af10bc50e6af19a8605c40919"
+  },
+  "android-webcam-bridge/README.md": {
+    "mtime": 1795846733.1882818,
+    "seen": 1795860298.4043467,
+    "ast_hash": "db5ca134a6249476a28843145283d666",
+    "semantic_hash": "db5ca134a6249476a28843145283d666"
+  },
+  "figma_link.txt": {
+    "mtime": 1795846154.5606983,
+    "seen": 1795860298.4043477,
+    "ast_hash": "0552d99ba39026bb03154c306e8626c3",
+    "semantic_hash": "0552d99ba39026bb03154c306e8626c3"
+  },
+  "obs-relay/README.md": {
+    "mtime": 1795846702.775671,
+    "seen": 1795860298.4043484,
+    "ast_hash": "2b9c86362cb124ed03397483d5dc23e2",
+    "semantic_hash": "2b9c86362cb124ed03397483d5dc23e2"
+  },
+  "obs-relay/admin/index.html": {
+    "mtime": 1795846154.5606983,
+    "seen": 1795860298.404349,
+    "ast_hash": "284b78c2f51f6d1634938198da2b3755",
+    "semantic_hash": "284b78c2f51f6d1634938198da2b3755"
+  },
+  "figma-assets/add_circle.svg": {
+    "mtime": 1795846154.5371795,
+    "seen": 1795860298.404351,
+    "ast_hash": "6011261f9dadb90e48cbe01b8965fb43",
+    "semantic_hash": "6011261f9dadb90e48cbe01b8965fb43"
+  },
+  "figma-assets/arrow.svg": {
+    "mtime": 1795846154.5381758,
+    "seen": 1795860298.4043517,
+    "ast_hash": "ca8c341c5319e79f921cff893f375512",
+    "semantic_hash": "ca8c341c5319e79f921cff893f375512"
+  },
+  "figma-assets/edit-icon.svg": {
+    "mtime": 1795846154.5381758,
+    "seen": 1795860298.4043524,
+    "ast_hash": "de11cab206151d22ae520c52b703dca7",
+    "semantic_hash": "de11cab206151d22ae520c52b703dca7"
+  },
+  "figma-assets/minus.svg": {
+    "mtime": 1795846154.5467358,
+    "seen": 1795860298.4043534,
+    "ast_hash": "cb54208b8d67a89bd1d3ebd8fce3042d",
+    "semantic_hash": "cb54208b8d67a89bd1d3ebd8fce3042d"
+  },
+  "figma-assets/plus.svg": {
+    "mtime": 1795846154.5467358,
+    "seen": 1795860298.4043543,
+    "ast_hash": "55ea5040dba2ab4de08076a6d6fc3255",
+    "semantic_hash": "55ea5040dba2ab4de08076a6d6fc3255"
+  }
+}
