@@ -116,23 +116,54 @@ class RelayManager(
             wifi.connectionInfo.ssid?.trim('"') ?: ""
         }.getOrDefault("")
 
-    private fun cacheRelayHost(
-        ssid: String,
-        host: String,
-    ) {
-        if (ssid.isBlank()) return
-        prefs.edit().putString("relay_host_$ssid", host).apply()
+    private fun getNetworkFingerprint(): String {
+        val ssid = getCurrentSsid()
+        if (ssid.isNotBlank() && ssid != "<unknown ssid>") {
+            return "ssid_$ssid"
+        }
+        // Fallback when location permission is not granted on Android 10+: fingerprint via gateway/subnet IP
+        return runCatching {
+            val wifi = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val dhcp = wifi?.dhcpInfo
+            val gateway = dhcp?.gateway ?: 0
+            if (gateway != 0) {
+                val gwIp = String.format(
+                    "%d.%d.%d.%d",
+                    gateway and 0xff,
+                    gateway shr 8 and 0xff,
+                    gateway shr 16 and 0xff,
+                    gateway shr 24 and 0xff,
+                )
+                "gw_$gwIp"
+            } else {
+                val localIp = findLocalIpv4Address()
+                if (localIp != "127.0.0.1" && localIp.contains('.')) {
+                    val subnet = localIp.substringBeforeLast('.')
+                    "subnet_$subnet"
+                } else {
+                    ""
+                }
+            }
+        }.getOrDefault("")
     }
 
-    private fun getCachedRelayHost(ssid: String): String? {
-        if (ssid.isBlank()) return null
-        return prefs.getString("relay_host_$ssid", null)?.takeIf { it.isNotBlank() }
+    private fun cacheRelayHost(
+        networkKey: String,
+        host: String,
+    ) {
+        if (networkKey.isBlank()) return
+        prefs.edit().putString("relay_host_$networkKey", host).apply()
+    }
+
+    private fun getCachedRelayHost(networkKey: String): String? {
+        if (networkKey.isBlank()) return null
+        return prefs.getString("relay_host_$networkKey", null)?.takeIf { it.isNotBlank() }
     }
 
     fun trySsidCache(): Boolean {
-        val ssid = getCurrentSsid()
-        if (ssid.isBlank()) return false
-        val cachedHost = getCachedRelayHost(ssid) ?: return false
+        val key = getNetworkFingerprint()
+        if (key.isBlank()) return false
+        val cachedHost = getCachedRelayHost(key) ?: return false
         setRelayHost(cachedHost)
         return true
     }
@@ -291,8 +322,8 @@ class RelayManager(
         }
         lastError?.let {
             if (hostOverride == null) {
-                val ssid = getCurrentSsid()
-                val cachedHost = getCachedRelayHost(ssid)
+                val networkKey = getNetworkFingerprint()
+                val cachedHost = getCachedRelayHost(networkKey)
                 if (cachedHost != null && normalizeRelayHost(cachedHost) != host) {
                     setRelayHost(cachedHost)
                     return
@@ -341,7 +372,7 @@ class RelayManager(
                 conn.disconnect()
                 lastPingRtt = System.currentTimeMillis() - t0
             }
-            cacheRelayHost(getCurrentSsid(), relayHost)
+            cacheRelayHost(getNetworkFingerprint(), relayHost)
             lastPingErrorAt = 0
         } catch (e: Exception) {
             val now = System.currentTimeMillis()

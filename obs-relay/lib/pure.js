@@ -12,6 +12,19 @@ function summarizeSceneMatch(items, sourceName) {
   return items.some((item) => item.sourceName === sourceName && item.sceneItemEnabled !== false);
 }
 
+// Extract the proxy device id if the browser source URL points to the relay proxy:
+// e.g. http://localhost:3000/api/stream/dev123 or https://192.168.1.10:3443/api/stream/dev123?token=xyz
+function proxyDeviceIdFromUrl(rawUrl) {
+  if (!rawUrl) return '';
+  try {
+    const parsed = new URL(String(rawUrl));
+    const match = /^\/api\/stream\/([^/?#]+)/i.exec(parsed.pathname);
+    return match ? decodeURIComponent(match[1]) : '';
+  } catch (_) {
+    return '';
+  }
+}
+
 // Extract the hostname used to identify which browser source shows a phone.
 function hostFromUrl(rawUrl) {
   if (!rawUrl) return '';
@@ -114,6 +127,7 @@ module.exports = {
   normalizeObsUrl,
   summarizeSceneMatch,
   hostFromUrl,
+  proxyDeviceIdFromUrl,
   isDefaultSourceName,
   getDeviceSourceName,
   getDeviceAgeMs,

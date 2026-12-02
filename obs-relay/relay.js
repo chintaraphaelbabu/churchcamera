@@ -9,6 +9,7 @@ const {
   normalizeObsUrl,
   summarizeSceneMatch,
   hostFromUrl,
+  proxyDeviceIdFromUrl,
   isDefaultSourceName,
   getDeviceSourceName,
   getDeviceAgeMs,
@@ -234,27 +235,28 @@ async function getSceneItemsCached(sceneName) {
   return items;
 }
 
-// ponytail: map browser-source hostname -> inputName. 5s TTL is only a safety
-// net; OBS input events invalidate it immediately.
+// ponytail: map browser-source (hostname | proxyDeviceId) -> inputName.
+// 5s TTL is only a safety net; OBS input events invalidate it immediately.
 const BROWSER_SOURCE_CACHE_TTL_MS = 5000;
-let browserSourceHostsCache = null; // { hosts: Map<host, inputName>, at }
-let browserSourceHostsInFlight = null; // { generation, promise }
+let browserSourceCache = null; // { hosts: Map<host, inputName>, proxyIds: Map<deviceId, inputName>, at }
+let browserSourceCacheInFlight = null; // { generation, promise }
 let browserSourceCacheGeneration = 0;
 
 function clearBrowserSourceCache() {
   browserSourceCacheGeneration++;
-  browserSourceHostsCache = null;
-  browserSourceHostsInFlight = null;
+  browserSourceCache = null;
+  browserSourceCacheInFlight = null;
 }
 
-async function getBrowserSourceHosts() {
-  const cached = browserSourceHostsCache;
-  if (cached && Date.now() - cached.at < BROWSER_SOURCE_CACHE_TTL_MS) return cached.hosts;
-  if (browserSourceHostsInFlight) return browserSourceHostsInFlight.promise;
+async function getBrowserSourceMappings() {
+  const cached = browserSourceCache;
+  if (cached && Date.now() - cached.at < BROWSER_SOURCE_CACHE_TTL_MS) return cached;
+  if (browserSourceCacheInFlight) return browserSourceCacheInFlight.promise;
 
   const generation = browserSourceCacheGeneration;
   const promise = (async () => {
     const hosts = new Map();
+    const proxyIds = new Map();
     let ok = true;
     try {
       const list = await obs.call('GetInputList', { inputKind: 'browser_source' });
@@ -263,7 +265,10 @@ async function getBrowserSourceHosts() {
         if (!inputName) continue;
         try {
           const settings = await obs.call('GetInputSettings', { inputName });
-          const host = hostFromUrl(settings && settings.inputSettings && settings.inputSettings.url);
+          const rawUrl = settings && settings.inputSettings && settings.inputSettings.url;
+          const proxyId = proxyDeviceIdFromUrl(rawUrl);
+          if (proxyId && !proxyIds.has(proxyId)) proxyIds.set(proxyId, inputName);
+          const host = hostFromUrl(rawUrl);
           if (host && !hosts.has(host)) hosts.set(host, inputName); // first input wins per host
         } catch (err) {
           console.warn('GetInputSettings failed for', inputName, err.message || err);
@@ -273,20 +278,19 @@ async function getBrowserSourceHosts() {
       ok = false;
       console.warn('GetInputList failed', err.message || err);
     }
-    // Only cache successful reads, and only if the cache was not cleared while
-    // we were talking to OBS (avoids resurrecting pre-invalidation data).
+    const result = { hosts, proxyIds, at: Date.now() };
     if (ok && generation === browserSourceCacheGeneration) {
-      browserSourceHostsCache = { hosts, at: Date.now() };
+      browserSourceCache = result;
     }
-    return hosts;
+    return result;
   })();
 
   const entry = { generation, promise };
-  browserSourceHostsInFlight = entry;
+  browserSourceCacheInFlight = entry;
   try {
     return await promise;
   } finally {
-    if (browserSourceHostsInFlight === entry) browserSourceHostsInFlight = null;
+    if (browserSourceCacheInFlight === entry) browserSourceCacheInFlight = null;
   }
 }
 
@@ -375,15 +379,22 @@ async function autoMatchDeviceSources() {
   autoMatchInFlight = true;
   let changed = false;
   try {
-    const hosts = await getBrowserSourceHosts();
+    const { hosts, proxyIds } = await getBrowserSourceMappings();
     for (const device of Object.values(devices)) {
-      if (!device || !device.url) continue;
+      if (!device) continue;
       const sourceIsDefault = isDefaultSourceName(device, undefined, SOURCE_NAME);
       // Explicit source names (not default, not auto-matched) are never touched.
       if (!sourceIsDefault && !device.sourceNameAuto) continue;
 
-      const host = hostFromUrl(device.url);
-      const match = host ? hosts.get(host) : undefined;
+      // 1. Try matching by proxy device ID first (deterministic 1-to-1 match)
+      let match = device.id ? proxyIds.get(device.id) : undefined;
+
+      // 2. Fall back to matching by phone callback URL hostname
+      if (!match && device.url) {
+        const host = hostFromUrl(device.url);
+        match = host ? hosts.get(host) : undefined;
+      }
+
       if (match) {
         if (device.sourceName !== match || !device.sourceNameAuto) {
           device.sourceName = match;
@@ -619,6 +630,60 @@ function startAdmin(){
       }
     }
     res.json({ ok: true, sent });
+  });
+
+  // ponytail: proxy MJPG from phone over plain HTTP for OBS — OBS Browser Source connects to localhost
+  // so phone IP changes never require modifying the OBS Browser Source URL.
+  app.get('/api/stream/:id', async (req, res) => {
+    const device = devices[req.params.id];
+    if (!device || !device.url) return res.status(404).json({ error: 'device not found or has no stream url' });
+
+    let targetUrl;
+    try {
+      const parsed = new URL(device.url.replace(/\/+$/, '') + '/stream.mjpg');
+      // Forward any token from query param if provided, otherwise preserve device token if already present
+      if (req.query.token && typeof req.query.token === 'string') {
+        parsed.searchParams.set('token', req.query.token);
+      }
+      targetUrl = parsed.toString();
+    } catch (_) {
+      targetUrl = device.url.replace(/\/+$/, '') + '/stream.mjpg';
+    }
+
+    let proxyRes = null;
+    try {
+      proxyRes = await new Promise((resolve, reject) => {
+        const client = targetUrl.startsWith('https://') ? https : http;
+        const options = targetUrl.startsWith('https://') ? { rejectUnauthorized: false } : {};
+        const request = client.get(targetUrl, options, resolve);
+        request.on('error', reject);
+        request.setTimeout(10000, () => {
+          request.destroy(new Error('Connection to phone stream timed out'));
+        });
+      });
+
+      if (proxyRes.statusCode && (proxyRes.statusCode < 200 || proxyRes.statusCode >= 300)) {
+        res.status(proxyRes.statusCode).end();
+        proxyRes.destroy();
+        return;
+      }
+
+      res.writeHead(200, {
+        'Content-Type': 'multipart/x-mixed-replace; boundary=frame',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        Pragma: 'no-cache',
+        Expires: '0',
+        Connection: 'close',
+      });
+      proxyRes.pipe(res);
+
+      res.on('close', () => { proxyRes?.destroy(); proxyRes = null; });
+      res.on('error', () => { proxyRes?.destroy(); proxyRes = null; });
+      proxyRes.on('error', () => { res.destroy(); proxyRes = null; });
+    } catch (e) {
+      console.warn('stream proxy error for device', req.params.id, e?.message);
+      if (!res.headersSent) res.status(502).json({ error: 'bad gateway connecting to phone stream' });
+    }
   });
 
   const attachWebSocket = (server) => {

@@ -7,6 +7,7 @@ import android.util.Log
 import org.json.JSONObject
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
 
 class RelayDiscovery(
@@ -164,6 +165,9 @@ internal fun relayUrlForAddress(
 ): String? {
     val host = address?.trim()?.takeIf { it.isNotBlank() } ?: return null
     if (port !in 1..65535) return null
-    val urlHost = if (host.contains(':')) "[${host.replace("%", "%25")}]" else host
-    return "http://$urlHost:$port"
+    // Discard IPv6 addresses: enforce strictly IPv4 to avoid scope/link-local issues on Wi-Fi
+    if (host.contains(':')) return null
+    val parsed = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return null
+    if (parsed !is Inet4Address || parsed.isAnyLocalAddress || parsed.isLoopbackAddress || parsed.isLinkLocalAddress) return null
+    return "http://$host:$port"
 }

@@ -7,6 +7,7 @@ const {
   normalizeObsUrl,
   summarizeSceneMatch,
   hostFromUrl,
+  proxyDeviceIdFromUrl,
   isDefaultSourceName,
   getDeviceSourceName,
   getDeviceAgeMs,
@@ -83,6 +84,16 @@ test('hostFromUrl returns an empty string for missing or invalid URLs', () => {
   assert.equal(hostFromUrl('not a url'), '');
   assert.equal(hostFromUrl('://missing-scheme'), '');
   assert.equal(hostFromUrl('http://'), '');
+});
+
+test('proxyDeviceIdFromUrl extracts device id from proxy stream URLs', () => {
+  assert.equal(proxyDeviceIdFromUrl('http://localhost:3000/api/stream/dev-123'), 'dev-123');
+  assert.equal(proxyDeviceIdFromUrl('http://127.0.0.1:3000/api/stream/dev%20456?token=abc'), 'dev 456');
+  assert.equal(proxyDeviceIdFromUrl('https://relay.local:3443/api/stream/phone_one#hash'), 'phone_one');
+  assert.equal(proxyDeviceIdFromUrl('http://192.168.1.50:8787/stream.mjpg'), '');
+  assert.equal(proxyDeviceIdFromUrl('invalid-url'), '');
+  assert.equal(proxyDeviceIdFromUrl(''), '');
+  assert.equal(proxyDeviceIdFromUrl(null), '');
 });
 
 test('isDefaultSourceName treats blank, device-name, and fallback names as default', () => {
