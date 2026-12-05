@@ -43,6 +43,7 @@ fun TopStrip(
     onLensClick: () -> Unit,
     onPttPress: () -> Unit = {},
     onPttRelease: () -> Unit = {},
+    transmitting: Boolean = false,
 ) {
     Row(
         modifier = Modifier
@@ -57,7 +58,7 @@ fun TopStrip(
             modifier = Modifier.padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            PttButton(speaking = state.operatorSpeaking, onPress = onPttPress, onRelease = onPttRelease)
+            PttButton(speaking = transmitting, onPress = onPttPress, onRelease = onPttRelease)
             CircleButton(
                 icon = Icons.Filled.Cameraswitch,
                 onClick = onLensClick,

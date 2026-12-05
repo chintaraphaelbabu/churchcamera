@@ -31,6 +31,7 @@ fun ConnectionDetailsDrawer(
     onFrameRateChange: (Int) -> Unit,
     onLensChange: (String) -> Unit,
     onScreenDimToggle: (Boolean) -> Unit = {},
+    onLeaveIntercom: () -> Unit = {},
 ) {
     var relayHostDraft by remember(state.relayHost) { mutableStateOf(state.relayHost) }
 
@@ -55,6 +56,7 @@ fun ConnectionDetailsDrawer(
         ConnectionField(label = "Local IP Address", value = state.localIpAddress.ifBlank { "Unknown" })
         ConnectionField(label = "Dashboard URL", value = state.dashboardUrl)
         ConnectionField(label = "OBS Stream URL", value = state.streamUrl)
+        androidx.compose.material3.Button(onClick = onLeaveIntercom) { Text("Leave intercom and return to join") }
 
         Column(modifier = Modifier.padding(vertical = 8.dp)) {
             Text(text = "Tally IP Address", color = Color(0xFF666666), style = MaterialTheme.typography.bodySmall)

@@ -63,7 +63,12 @@ import kotlinx.coroutines.isActive
 
 @OptIn(ExperimentalCamera2Interop::class)
 @Composable
-fun CameraScreen() {
+fun CameraScreen(
+    onPttPress: () -> Unit = {},
+    onPttRelease: () -> Unit = {},
+    transmitting: Boolean = false,
+    onLeaveIntercom: () -> Unit = {},
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val activity = context as? Activity
@@ -97,7 +102,6 @@ fun CameraScreen() {
         }
 
     var hasCameraPermission by remember { mutableStateOf(false) }
-    var hasAudioPermission by remember { mutableStateOf(false) }
     var activeControl by remember { mutableStateOf<OverlayControl?>(null) }
     var showLeftDrawer by remember { mutableStateOf(false) }
     var showRightDrawer by remember { mutableStateOf(false) }
@@ -121,7 +125,6 @@ fun CameraScreen() {
             contract = ActivityResultContracts.RequestMultiplePermissions(),
         ) { perms ->
             hasCameraPermission = perms[Manifest.permission.CAMERA] == true
-            hasAudioPermission = perms[Manifest.permission.RECORD_AUDIO] == true
         }
 
     LaunchedEffect(Unit) {
@@ -131,16 +134,10 @@ fun CameraScreen() {
                 Manifest.permission.CAMERA,
             )
         }
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            perms.add(
-                Manifest.permission.RECORD_AUDIO,
-            )
-        }
         if (perms.isNotEmpty()) {
             permissionLauncher.launch(perms.toTypedArray())
         } else {
             hasCameraPermission = true
-            hasAudioPermission = true
         }
     }
 
@@ -160,8 +157,8 @@ fun CameraScreen() {
         }
     }
 
-    if (!hasCameraPermission || !hasAudioPermission) {
-        PermissionGate(onGrant = { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) })
+    if (!hasCameraPermission) {
+        PermissionGate(onGrant = { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA)) })
         return
     }
 
@@ -434,8 +431,9 @@ fun CameraScreen() {
             TopStrip(
                 state = state,
                 onLensClick = viewModel::cycleCamera,
-                onPttPress = viewModel::startPTT,
-                onPttRelease = viewModel::stopPTT,
+                onPttPress = onPttPress,
+                onPttRelease = onPttRelease,
+                transmitting = transmitting,
             )
 
             if (state.operatorSpeaking) {
@@ -667,6 +665,7 @@ fun CameraScreen() {
                     onFrameRateChange = viewModel::setFrameRate,
                     onLensChange = viewModel::setCamera,
                     onScreenDimToggle = viewModel::setScreenDimEnabled,
+                    onLeaveIntercom = onLeaveIntercom,
                 )
             }
         }

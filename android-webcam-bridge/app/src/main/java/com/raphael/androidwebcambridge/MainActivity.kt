@@ -1,97 +1,144 @@
 package com.raphael.androidwebcambridge
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
-import android.view.KeyEvent
+import android.widget.Toast
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.raphael.androidwebcambridge.bridge.BridgeState
-import com.raphael.androidwebcambridge.bridge.BridgeViewModel
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raphael.androidwebcambridge.intercom.IntercomApplication
+import com.raphael.androidwebcambridge.intercom.discovery.DiscoveredServer
+import com.raphael.androidwebcambridge.intercom.session.SessionController
+import com.raphael.androidwebcambridge.intercom.ui.JoinScreen
+import com.raphael.androidwebcambridge.intercom.ui.OperatorActions
+import com.raphael.androidwebcambridge.intercom.ui.theme.ChurchCommsTheme
 import com.raphael.androidwebcambridge.ui.CameraScreen
 import com.raphael.androidwebcambridge.ui.theme.AndroidWebcamBridgeTheme
+import java.net.URI
 
 class MainActivity : ComponentActivity() {
-    private var bridgeViewModel: BridgeViewModel? = null
+    private lateinit var session: SessionController
+    private var pendingJoin: (() -> Unit)? = null
+    private var requestCameraOnly: (() -> Unit)? = null
+    private var onQrScanned: ((String) -> Unit)? = null
+
+    private val qrScanner = registerForActivityResult(ScanContract()) { result ->
+        result.contents?.let { onQrScanned?.invoke(it) }
+    }
+
+    private val microphonePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val join = pendingJoin
+        pendingJoin = null
+        if (granted) join?.invoke() else Toast.makeText(
+            this,
+            "Microphone access is required to join intercom.",
+            Toast.LENGTH_LONG,
+        ).show()
+    }
+
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> if (granted) requestCameraOnly?.invoke() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        session = (application as IntercomApplication).sessionController
         setContent {
-            val vm: BridgeViewModel = viewModel()
-            bridgeViewModel = vm
-            AndroidWebcamBridgeTheme {
-                CameraScreen()
+            val state by session.state.collectAsStateWithLifecycle()
+            var cameraOnly by remember { mutableStateOf(false) }
+            val showCamera = cameraOnly || state.isSessionActive
+            if (showCamera) {
+                AndroidWebcamBridgeTheme {
+                    CameraScreen(
+                        onPttPress = session::pressPtt,
+                        onPttRelease = session::releasePtt,
+                        transmitting = state.transmitting,
+                        onLeaveIntercom = {
+                            session.leave()
+                            cameraOnly = false
+                        },
+                    )
+                }
+            } else {
+                ChurchCommsTheme {
+                    Column(Modifier.fillMaxSize().padding(16.dp)) {
+                        JoinScreen(
+                            state = state,
+                            actions = OperatorActions(
+                                connect = session::connect,
+                                connectManual = ::connectManual,
+                                scanServerQr = { onQrScanned = ::connectManual; qrScanner.launch(ScanOptions().setPrompt("Scan server QR code").setBeepEnabled(false)) },
+                                cameraOnly = { requestCameraOnly = { cameraOnly = true }; requestCameraPermission() },
+                                retryDiscovery = session::retryDiscovery,
+                                retryConnection = session::retryConnection,
+                                leave = session::leave,
+                                joinDirectorAudio = session::joinDirectorAudio,
+                                leaveAudio = session::leaveAudio,
+                                clearMute = session::clearMute,
+                                setDisplayName = session::setDisplayName,
+                                setCameraNumber = session::setCameraNumber,
+                                joinRoom = ::joinRoomWithMicrophone,
+                                pressPtt = session::pressPtt,
+                                releasePtt = session::releasePtt,
+                            ),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { requestCameraOnly = { cameraOnly = true }; requestCameraPermission() },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Use camera only") }
+                    }
+                }
             }
         }
     }
 
-    override fun onKeyDown(
-        keyCode: Int,
-        event: KeyEvent?,
-    ): Boolean {
-        val vm = bridgeViewModel ?: return super.onKeyDown(keyCode, event)
-        val state = vm.state.value
-
-        when (state.activeRail) {
-            BridgeState.RailType.FOCUS -> {
-                when (keyCode) {
-                    KeyEvent.KEYCODE_VOLUME_UP -> {
-                        vm.setFocusDistance((state.settings.focusDistanceDiopters + state.settings.focusVelocity).coerceAtMost(10f))
-                        return true
-                    }
-                    KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                        vm.setFocusDistance((state.settings.focusDistanceDiopters - state.settings.focusVelocity).coerceAtLeast(0f))
-                        return true
-                    }
-                }
-            }
-            BridgeState.RailType.ZOOM -> {
-                val curCombined = state.settings.physicalZoomRatio * state.settings.zoomRatio
-                when (keyCode) {
-                    KeyEvent.KEYCODE_VOLUME_UP -> {
-                        vm.setZoom((curCombined + state.settings.zoomVelocity).coerceAtMost(10f))
-                        return true
-                    }
-                    KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                        vm.setZoom((curCombined - state.settings.zoomVelocity).coerceAtLeast(1f))
-                        return true
-                    }
-                }
-            }
-            BridgeState.RailType.ISO -> {
-                when (keyCode) {
-                    KeyEvent.KEYCODE_VOLUME_UP -> {
-                        val next = if (state.settings.iso == 0) 100 else (state.settings.iso + 100).coerceAtMost(6400)
-                        vm.setIso(next)
-                        return true
-                    }
-                    KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                        val next = (state.settings.iso - 100).coerceAtLeast(0)
-                        vm.setIso(next)
-                        return true
-                    }
-                }
-            }
-            BridgeState.RailType.SHUTTER -> {
-                val shutterList = listOf(0, 1, 2, 4, 8, 15, 30, 60, 120, 250, 500)
-                when (keyCode) {
-                    KeyEvent.KEYCODE_VOLUME_UP -> {
-                        val currentIndex = shutterList.indexOf(state.settings.shutterSpeedMs)
-                        if (currentIndex < shutterList.size - 1) {
-                            vm.setShutterSpeed(shutterList[currentIndex + 1])
-                        }
-                        return true
-                    }
-                    KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                        val currentIndex = shutterList.indexOf(state.settings.shutterSpeedMs)
-                        if (currentIndex > 0) {
-                            vm.setShutterSpeed(shutterList[currentIndex - 1])
-                        }
-                        return true
-                    }
-                }
-            }
-            else -> {}
+    private fun joinRoomWithMicrophone(room: String, camera: Int) {
+        val join = { session.joinRoom(room, cameraNumber = camera) }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            join()
+        } else {
+            pendingJoin = join
+            microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
-        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun requestCameraPermission() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            requestCameraOnly?.invoke()
+        } else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+
+    private fun connectManual(value: String) {
+        val address = com.raphael.androidwebcambridge.intercom.IntercomServerAddress.parse(value)
+        if (address == null) {
+            Toast.makeText(this, "Enter a valid server address or QR payload.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val uri = URI(address.controlUrl)
+        val host = address.host
+        session.connect(
+            DiscoveredServer(
+                serviceName = "manual@$host:${address.port}",
+                displayName = host,
+                host = host,
+                port = address.port,
+                txt = mapOf("path" to address.path),
+                secure = address.secure,
+            ),
+        )
     }
 }
