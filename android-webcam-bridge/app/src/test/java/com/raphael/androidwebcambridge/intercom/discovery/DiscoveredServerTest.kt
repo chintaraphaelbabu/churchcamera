@@ -36,13 +36,15 @@ class DiscoveredServerTest {
 
     @Test
     fun `protocol version and livekit url come from txt records`() {
-        val withLivekit = server(
-            txt = mapOf(
-                "path" to "/ws",
-                "proto" to "1",
-                "livekit" to "ws://192.168.1.20:7880",
-            ),
-        )
+        val withLivekit =
+            server(
+                txt =
+                    mapOf(
+                        "path" to "/ws",
+                        "proto" to "1",
+                        "livekit" to "ws://192.168.1.20:7880",
+                    ),
+            )
 
         assertEquals(1, withLivekit.protocolVersion)
         assertEquals("ws://192.168.1.20:7880", withLivekit.livekitUrl)
@@ -51,12 +53,14 @@ class DiscoveredServerTest {
 
     @Test
     fun `livekit url uses the same interface as the control connection`() {
-        val withLivekit = server(
-            host = "192.168.137.1",
-            txt = mapOf(
-                "livekit" to "ws://192.168.1.20:7880",
-            ),
-        )
+        val withLivekit =
+            server(
+                host = "192.168.137.1",
+                txt =
+                    mapOf(
+                        "livekit" to "ws://192.168.1.20:7880",
+                    ),
+            )
 
         assertEquals("ws://192.168.137.1:7880", withLivekit.livekitUrl)
     }

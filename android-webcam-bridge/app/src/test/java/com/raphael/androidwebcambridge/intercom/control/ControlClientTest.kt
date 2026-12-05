@@ -30,10 +30,11 @@ import okhttp3.Protocol as HttpProtocol
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ControlClientTest {
-    private val fixturesDir = File(
-        System.getProperty("protocol.fixtures.dir")
-            ?: error("protocol.fixtures.dir system property is not set"),
-    )
+    private val fixturesDir =
+        File(
+            System.getProperty("protocol.fixtures.dir")
+                ?: error("protocol.fixtures.dir system property is not set"),
+        )
 
     private fun fixture(name: String): String = File(fixturesDir, name).readText()
 
@@ -44,10 +45,11 @@ class ControlClientTest {
         client.connect(server())
         factory.listener.onOpen(factory.socket, openResponse(factory.request))
 
-        val hello = Protocol.json.decodeFromString(
-            HelloMessage.serializer(),
-            factory.socket.sent.single(),
-        )
+        val hello =
+            Protocol.json.decodeFromString(
+                HelloMessage.serializer(),
+                factory.socket.sent.single(),
+            )
         assertEquals("hello", hello.type)
         assertEquals(Protocol.VERSION, hello.protocol)
         assertEquals("operator", hello.clientType)
@@ -243,71 +245,76 @@ class ControlClientTest {
     }
 
     @Test
-    fun `reconnects five times with bounded backoff then offers retry`() = runTest {
-        val factory = FakeWebSocketFactory()
-        val delays = mutableListOf<Long>()
-        val client = client(
-            factory = factory,
-            tokens = InMemorySessionTokenStore("session-fixture-1"),
-            scope = this,
-            delays = delays,
-        )
-        client.connect(server())
-        factory.listener.onOpen(factory.socket, openResponse(factory.request))
-        factory.listener.onMessage(factory.socket, fixture("joined.json"))
+    fun `reconnects five times with bounded backoff then offers retry`() =
+        runTest {
+            val factory = FakeWebSocketFactory()
+            val delays = mutableListOf<Long>()
+            val client =
+                client(
+                    factory = factory,
+                    tokens = InMemorySessionTokenStore("session-fixture-1"),
+                    scope = this,
+                    delays = delays,
+                )
+            client.connect(server())
+            factory.listener.onOpen(factory.socket, openResponse(factory.request))
+            factory.listener.onMessage(factory.socket, fixture("joined.json"))
 
-        repeat(5) { failureIndex ->
-            factory.listener.onFailure(factory.socket, IOException("Wi-Fi lost"), null)
+            repeat(5) { failureIndex ->
+                factory.listener.onFailure(factory.socket, IOException("Wi-Fi lost"), null)
+                runCurrent()
+                val reconnecting = client.state.value as ControlState.Reconnecting
+                assertEquals(failureIndex + 1, reconnecting.attempt)
+                assertEquals(5, reconnecting.maxAttempts)
+            }
+            assertEquals(listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L), delays)
+
+            // Attempt 5 also failed: no more automatic attempts.
+            factory.listener.onFailure(factory.socket, IOException("Wi-Fi still lost"), null)
             runCurrent()
-            val reconnecting = client.state.value as ControlState.Reconnecting
-            assertEquals(failureIndex + 1, reconnecting.attempt)
-            assertEquals(5, reconnecting.maxAttempts)
+
+            val failed = client.state.value as ControlState.Failed
+            assertTrue(failed.canRetry)
+            assertTrue(failed.message.contains("5 attempts"))
+            assertEquals(listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L), delays)
+
+            client.retry()
+            runCurrent()
+            assertEquals(ControlState.Connecting, client.state.value)
+            assertEquals(7, factory.sockets.size)
         }
-        assertEquals(listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L), delays)
-
-        // Attempt 5 also failed: no more automatic attempts.
-        factory.listener.onFailure(factory.socket, IOException("Wi-Fi still lost"), null)
-        runCurrent()
-
-        val failed = client.state.value as ControlState.Failed
-        assertTrue(failed.canRetry)
-        assertTrue(failed.message.contains("5 attempts"))
-        assertEquals(listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L), delays)
-
-        client.retry()
-        runCurrent()
-        assertEquals(ControlState.Connecting, client.state.value)
-        assertEquals(7, factory.sockets.size)
-    }
 
     @Test
-    fun `successful reconnect resumes with the stored token`() = runTest {
-        val factory = FakeWebSocketFactory()
-        val client = client(
-            factory = factory,
-            tokens = InMemorySessionTokenStore("session-fixture-1"),
-            scope = this,
-        )
-        client.connect(server())
-        factory.listener.onOpen(factory.socket, openResponse(factory.request))
-        factory.listener.onMessage(factory.socket, joinedJson(muted = true))
+    fun `successful reconnect resumes with the stored token`() =
+        runTest {
+            val factory = FakeWebSocketFactory()
+            val client =
+                client(
+                    factory = factory,
+                    tokens = InMemorySessionTokenStore("session-fixture-1"),
+                    scope = this,
+                )
+            client.connect(server())
+            factory.listener.onOpen(factory.socket, openResponse(factory.request))
+            factory.listener.onMessage(factory.socket, joinedJson(muted = true))
 
-        factory.listener.onFailure(factory.socket, IOException("Wi-Fi lost"), null)
-        runCurrent()
-        assertEquals(1, (client.state.value as ControlState.Reconnecting).attempt)
+            factory.listener.onFailure(factory.socket, IOException("Wi-Fi lost"), null)
+            runCurrent()
+            assertEquals(1, (client.state.value as ControlState.Reconnecting).attempt)
 
-        factory.listener.onOpen(factory.socket, openResponse(factory.request))
-        val hello = Protocol.json.decodeFromString(
-            HelloMessage.serializer(),
-            factory.socket.sent.single(),
-        )
-        assertEquals("session-fixture-1", hello.sessionToken)
+            factory.listener.onOpen(factory.socket, openResponse(factory.request))
+            val hello =
+                Protocol.json.decodeFromString(
+                    HelloMessage.serializer(),
+                    factory.socket.sent.single(),
+                )
+            assertEquals("session-fixture-1", hello.sessionToken)
 
-        factory.listener.onMessage(factory.socket, joinedJson(muted = true))
-        val joined = client.state.value as ControlState.Joined
-        assertEquals("session-fixture-1", joined.sessionToken)
-        assertFalse(joined.room.operators.single().muted)
-    }
+            factory.listener.onMessage(factory.socket, joinedJson(muted = true))
+            val joined = client.state.value as ControlState.Joined
+            assertEquals("session-fixture-1", joined.sessionToken)
+            assertFalse(joined.room.operators.single().muted)
+        }
 
     @Test
     fun `maps a protocol error to a readable failed state`() {
@@ -392,20 +399,22 @@ class ControlClientTest {
             """"ws://192.168.1.20:7880","room":"MEDIA","token":"fixture-livekit-token",""" +
             """"expiresAt":"2026-10-22T11:56:00.000Z"}}"""
 
-    private fun server() = DiscoveredServer(
-        serviceName = "LAPTOP-MBU6BG9M._church-comms._tcp.local.",
-        displayName = "Director laptop",
-        host = "192.168.137.1",
-        port = 8765,
-        txt = mapOf("path" to "/ws", "proto" to "1"),
-    )
+    private fun server() =
+        DiscoveredServer(
+            serviceName = "LAPTOP-MBU6BG9M._church-comms._tcp.local.",
+            displayName = "Director laptop",
+            host = "192.168.137.1",
+            port = 8765,
+            txt = mapOf("path" to "/ws", "proto" to "1"),
+        )
 
-    private fun openResponse(request: Request): Response = Response.Builder()
-        .request(request)
-        .protocol(HttpProtocol.HTTP_1_1)
-        .code(101)
-        .message("Switching Protocols")
-        .build()
+    private fun openResponse(request: Request): Response =
+        Response.Builder()
+            .request(request)
+            .protocol(HttpProtocol.HTTP_1_1)
+            .code(101)
+            .message("Switching Protocols")
+            .build()
 
     private class FakeWebSocketFactory : WebSocket.Factory {
         val requests = mutableListOf<Request>()
@@ -416,7 +425,10 @@ class ControlClientTest {
         val listener: WebSocketListener get() = listeners.last()
         val socket: FakeWebSocket get() = sockets.last()
 
-        override fun newWebSocket(request: Request, listener: WebSocketListener): WebSocket {
+        override fun newWebSocket(
+            request: Request,
+            listener: WebSocketListener,
+        ): WebSocket {
             requests += request
             listeners += listener
             val socket = FakeWebSocket(request)
@@ -439,7 +451,10 @@ class ControlClientTest {
 
         override fun send(bytes: ByteString): Boolean = false
 
-        override fun close(code: Int, reason: String?): Boolean = true
+        override fun close(
+            code: Int,
+            reason: String?,
+        ): Boolean = true
 
         override fun cancel() = Unit
     }

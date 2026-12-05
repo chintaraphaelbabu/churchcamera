@@ -17,109 +17,120 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PttControllerTest {
     @Test
-    fun `press transmits and release stops`() = runTest {
-        val media = FakeMedia()
-        val ptt = ptt(media, this)
+    fun `press transmits and release stops`() =
+        runTest {
+            val media = FakeMedia()
+            val ptt = ptt(media, this)
 
-        ptt.press(forceMuted = false)
-        advanceUntilIdle()
+            ptt.press(forceMuted = false)
+            advanceUntilIdle()
 
-        assertEquals(listOf(true), media.transmissions)
-        assertTrue(ptt.transmitting.value)
+            assertEquals(listOf(true), media.transmissions)
+            assertTrue(ptt.transmitting.value)
 
-        ptt.release()
-        advanceUntilIdle()
+            ptt.release()
+            advanceUntilIdle()
 
-        assertEquals(listOf(true, false), media.transmissions)
-        assertFalse(ptt.transmitting.value)
-    }
-
-    @Test
-    fun `release is idempotent`() = runTest {
-        val media = FakeMedia()
-        val ptt = ptt(media, this)
-
-        ptt.press(forceMuted = false)
-        advanceUntilIdle()
-        ptt.release()
-        ptt.release()
-        ptt.release()
-        advanceUntilIdle()
-
-        assertEquals(listOf(true, false), media.transmissions)
-        assertFalse(ptt.transmitting.value)
-    }
-
-    @Test
-    fun `a fresh press clears a force-mute before transmitting`() = runTest {
-        val events = mutableListOf<String>()
-        val media = FakeMedia().apply {
-            onTransmit = { events += "transmit:$it" }
+            assertEquals(listOf(true, false), media.transmissions)
+            assertFalse(ptt.transmitting.value)
         }
-        val ptt = ptt(media, this, onClearMute = { events += "clear-mute" })
-
-        ptt.press(forceMuted = true)
-        advanceUntilIdle()
-
-        assertEquals(listOf("clear-mute", "transmit:true"), events)
-        assertTrue(ptt.transmitting.value)
-    }
 
     @Test
-    fun `does not transmit until media is ready`() = runTest {
-        val media = FakeMedia(initialState = MediaState.WebRtcConnecting)
-        val ptt = ptt(media, this)
+    fun `release is idempotent`() =
+        runTest {
+            val media = FakeMedia()
+            val ptt = ptt(media, this)
 
-        ptt.press(forceMuted = false)
-        advanceUntilIdle()
+            ptt.press(forceMuted = false)
+            advanceUntilIdle()
+            ptt.release()
+            ptt.release()
+            ptt.release()
+            advanceUntilIdle()
 
-        assertTrue(media.transmissions.isEmpty())
-        assertFalse(ptt.transmitting.value)
-    }
-
-    @Test
-    fun `a release during a slow publish still stops transmission`() = runTest {
-        val media = FakeMedia()
-        val gate = CompletableDeferred<Unit>()
-        media.gate = gate
-        val ptt = ptt(media, this)
-
-        ptt.press(forceMuted = false)
-        runCurrent()
-        ptt.release()
-        gate.complete(Unit)
-        advanceUntilIdle()
-
-        assertEquals(listOf(true, false), media.transmissions)
-        assertFalse(ptt.transmitting.value)
-    }
+            assertEquals(listOf(true, false), media.transmissions)
+            assertFalse(ptt.transmitting.value)
+        }
 
     @Test
-    fun `media failure clears the transmitting state`() = runTest {
-        val media = FakeMedia()
-        val ptt = ptt(media, this)
+    fun `a fresh press clears a force-mute before transmitting`() =
+        runTest {
+            val events = mutableListOf<String>()
+            val media =
+                FakeMedia().apply {
+                    onTransmit = { events += "transmit:$it" }
+                }
+            val ptt = ptt(media, this, onClearMute = { events += "clear-mute" })
 
-        ptt.press(forceMuted = false)
-        advanceUntilIdle()
-        media.state.value = MediaState.Failed("LiveKit connection closed")
+            ptt.press(forceMuted = true)
+            advanceUntilIdle()
 
-        advanceUntilIdle()
+            assertEquals(listOf("clear-mute", "transmit:true"), events)
+            assertTrue(ptt.transmitting.value)
+        }
 
-        assertFalse(ptt.transmitting.value)
-        assertEquals(listOf(true), media.transmissions)
-    }
+    @Test
+    fun `does not transmit until media is ready`() =
+        runTest {
+            val media = FakeMedia(initialState = MediaState.WebRtcConnecting)
+            val ptt = ptt(media, this)
+
+            ptt.press(forceMuted = false)
+            advanceUntilIdle()
+
+            assertTrue(media.transmissions.isEmpty())
+            assertFalse(ptt.transmitting.value)
+        }
+
+    @Test
+    fun `a release during a slow publish still stops transmission`() =
+        runTest {
+            val media = FakeMedia()
+            val gate = CompletableDeferred<Unit>()
+            media.gate = gate
+            val ptt = ptt(media, this)
+
+            ptt.press(forceMuted = false)
+            runCurrent()
+            ptt.release()
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(listOf(true, false), media.transmissions)
+            assertFalse(ptt.transmitting.value)
+        }
+
+    @Test
+    fun `media failure clears the transmitting state`() =
+        runTest {
+            val media = FakeMedia()
+            val ptt = ptt(media, this)
+
+            ptt.press(forceMuted = false)
+            advanceUntilIdle()
+            media.state.value = MediaState.Failed("LiveKit connection closed")
+
+            advanceUntilIdle()
+
+            assertFalse(ptt.transmitting.value)
+            assertEquals(listOf(true), media.transmissions)
+        }
 
     @Test
     fun `twenty press release cycles reuse one connection and one published track`() =
         runTest {
             val room = RecordingRoom()
-            val media = OperatorMedia(
-                tokenClient = object : MediaTokenClient {
-                    override suspend fun fetch(tokenUrl: String, name: String): MediaToken =
-                        error("direct credentials must not fetch another token")
-                },
-                createRoom = { room },
-            )
+            val media =
+                OperatorMedia(
+                    tokenClient =
+                        object : MediaTokenClient {
+                            override suspend fun fetch(
+                                tokenUrl: String,
+                                name: String,
+                            ): MediaToken = error("direct credentials must not fetch another token")
+                        },
+                    createRoom = { room },
+                )
             media.connectDirect(url = "ws://192.168.137.1:7880", token = "join-token")
             room.emit(MediaRoomEvent.Connected("Wired Headset"))
             val ptt = ptt(media, this)
@@ -144,20 +155,23 @@ class PttControllerTest {
         media: MediaController,
         scope: TestScope,
         onClearMute: () -> Unit = {},
-    ): PttController = PttController(
-        media = media,
-        scope = CoroutineScope(
-            scope.backgroundScope.coroutineContext +
-                UnconfinedTestDispatcher(scope.testScheduler),
-        ),
-        onClearMute = onClearMute,
-    )
+    ): PttController =
+        PttController(
+            media = media,
+            scope =
+                CoroutineScope(
+                    scope.backgroundScope.coroutineContext +
+                        UnconfinedTestDispatcher(scope.testScheduler),
+                ),
+            onClearMute = onClearMute,
+        )
 
     private class FakeMedia(
-        initialState: MediaState = MediaState.Ready(
-            outputRoute = "Wired Headset",
-            directorAudio = true,
-        ),
+        initialState: MediaState =
+            MediaState.Ready(
+                outputRoute = "Wired Headset",
+                directorAudio = true,
+            ),
     ) : MediaController {
         override val state = MutableStateFlow(initialState)
         val transmissions = mutableListOf<Boolean>()
@@ -171,7 +185,10 @@ class PttControllerTest {
             name: String,
         ) = Unit
 
-        override suspend fun connectDirect(url: String, token: String) = Unit
+        override suspend fun connectDirect(
+            url: String,
+            token: String,
+        ) = Unit
 
         override fun disconnect() {
             disconnectCalls += 1
@@ -197,7 +214,10 @@ class PttControllerTest {
         val trackStates = mutableListOf<Boolean>()
         private var published = false
 
-        override suspend fun connect(url: String, token: String) {
+        override suspend fun connect(
+            url: String,
+            token: String,
+        ) {
             connectCalls += 1
             // The real room publishes the microphone muted on connect.
             published = true

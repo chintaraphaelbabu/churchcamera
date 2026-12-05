@@ -7,10 +7,11 @@ import org.junit.Test
 import java.io.File
 
 class ProtocolTest {
-    private val fixturesDir = File(
-        System.getProperty("protocol.fixtures.dir")
-            ?: error("protocol.fixtures.dir system property is not set"),
-    )
+    private val fixturesDir =
+        File(
+            System.getProperty("protocol.fixtures.dir")
+                ?: error("protocol.fixtures.dir system property is not set"),
+        )
 
     private fun fixture(name: String): String {
         val file = File(fixturesDir, name)
@@ -20,10 +21,11 @@ class ProtocolTest {
 
     @Test
     fun `shared hello fixture decodes with v1 and operator type`() {
-        val hello = Protocol.json.decodeFromString(
-            HelloMessage.serializer(),
-            fixture("hello.json"),
-        )
+        val hello =
+            Protocol.json.decodeFromString(
+                HelloMessage.serializer(),
+                fixture("hello.json"),
+            )
 
         assertEquals("hello", hello.type)
         assertEquals(Protocol.VERSION, hello.protocol)
@@ -154,41 +156,46 @@ class ProtocolTest {
 
     @Test
     fun `participant roster and server health messages decode`() {
-        val participant = """{"id":"operator-2","name":"Camera 2","role":"operator",""" +
-            """"cameraNumber":2,"connectionState":"reconnecting","muted":true,""" +
-            """"joinedAt":"2026-10-22T09:57:00.000Z"}"""
-        val joined = Protocol.parseServerMessage(
-            """{"type":"participant_joined","participant":$participant,""" +
-                """"room":{"name":"MEDIA","status":"open","capacity":11,"director":null,""" +
-                """"operators":[$participant]}}""",
-        )
+        val participant =
+            """{"id":"operator-2","name":"Camera 2","role":"operator",""" +
+                """"cameraNumber":2,"connectionState":"reconnecting","muted":true,""" +
+                """"joinedAt":"2026-10-22T09:57:00.000Z"}"""
+        val joined =
+            Protocol.parseServerMessage(
+                """{"type":"participant_joined","participant":$participant,""" +
+                    """"room":{"name":"MEDIA","status":"open","capacity":11,"director":null,""" +
+                    """"operators":[$participant]}}""",
+            )
         assertTrue(joined is ParticipantJoinedMessage)
         joined as ParticipantJoinedMessage
         assertEquals("reconnecting", joined.participant.connectionState)
         assertTrue(joined.participant.muted)
 
-        val left = Protocol.parseServerMessage(
-            """{"type":"participant_left","participantId":"operator-2",""" +
-                """"room":{"name":"MEDIA","status":"open","capacity":11,"director":null,""" +
-                """"operators":[]}}""",
-        )
+        val left =
+            Protocol.parseServerMessage(
+                """{"type":"participant_left","participantId":"operator-2",""" +
+                    """"room":{"name":"MEDIA","status":"open","capacity":11,"director":null,""" +
+                    """"operators":[]}}""",
+            )
         assertTrue(left is ParticipantLeftMessage)
         left as ParticipantLeftMessage
         assertEquals("operator-2", left.participantId)
 
-        val updated = Protocol.parseServerMessage(
-            """{"type":"participant_updated","participant":$participant,""" +
-                """"room":{"name":"MEDIA","status":"open","capacity":11,"director":null,""" +
-                """"operators":[$participant]}}""",
-        )
+        val updated =
+            Protocol.parseServerMessage(
+                """{"type":"participant_updated","participant":$participant,""" +
+                    """"room":{"name":"MEDIA","status":"open","capacity":11,"director":null,""" +
+                    """"operators":[$participant]}}""",
+            )
         assertTrue(updated is ParticipantUpdatedMessage)
         updated as ParticipantUpdatedMessage
         assertEquals(2, updated.participant.cameraNumber)
 
-        val health = Protocol.parseServerMessage(
-            """{"type":"server_health","status":"degraded","rooms":1,"operators":2,""" +
-                """"clients":3,"uptimeSeconds":42,"livekitUrl":"ws://192.168.1.20:7880"}""",
-        )
+        val health =
+            Protocol.parseServerMessage(
+                """{"type":"server_health","status":"degraded","rooms":1,"operators":2,""" +
+                    """"clients":3,"uptimeSeconds":42,"livekitUrl":"ws://192.168.1.20:7880"}""",
+            )
         assertTrue(health is ServerHealthMessage)
         health as ServerHealthMessage
         assertEquals("degraded", health.status)
@@ -218,10 +225,11 @@ class ProtocolTest {
                 Protocol.endRoom(),
             ).type,
         )
-        val join = Protocol.json.decodeFromString(
-            JoinRoomMessage.serializer(),
-            Protocol.joinRoom(room = "MEDIA", name = " Camera 1 ", cameraNumber = 3),
-        )
+        val join =
+            Protocol.json.decodeFromString(
+                JoinRoomMessage.serializer(),
+                Protocol.joinRoom(room = "MEDIA", name = " Camera 1 ", cameraNumber = 3),
+            )
         assertEquals("MEDIA", join.room)
         assertEquals("Camera 1", join.name)
         assertEquals(3, join.cameraNumber)
@@ -239,10 +247,11 @@ class ProtocolTest {
                 Protocol.setCamera(4),
             ).cameraNumber,
         )
-        val mute = Protocol.json.decodeFromString(
-            SetMuteMessage.serializer(),
-            Protocol.setMute("operator-1", muted = true),
-        )
+        val mute =
+            Protocol.json.decodeFromString(
+                SetMuteMessage.serializer(),
+                Protocol.setMute("operator-1", muted = true),
+            )
         assertEquals("operator-1", mute.participantId)
         assertTrue(mute.muted)
         assertEquals(

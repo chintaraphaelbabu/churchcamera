@@ -58,15 +58,17 @@ class ServicePolicyTest {
         assertFalse(ServicePolicy.validateRoomName("x".repeat(25)))
     }
 
-    private fun joined() = ControlState.Joined(
-        participantId = "participant-1",
-        sessionToken = "session-1",
-        room = RoomSnapshot(name = "MEDIA", status = "open"),
-        livekit = LiveKitCredentials(
-            url = "ws://192.168.1.20:7880",
-            room = "MEDIA",
-            token = "token",
-            expiresAt = "2026-10-22T11:56:00.000Z",
-        ),
-    )
+    private fun joined() =
+        ControlState.Joined(
+            participantId = "participant-1",
+            sessionToken = "session-1",
+            room = RoomSnapshot(name = "MEDIA", status = "open"),
+            livekit =
+                LiveKitCredentials(
+                    url = "ws://192.168.1.20:7880",
+                    room = "MEDIA",
+                    token = "token",
+                    expiresAt = "2026-10-22T11:56:00.000Z",
+                ),
+        )
 }
