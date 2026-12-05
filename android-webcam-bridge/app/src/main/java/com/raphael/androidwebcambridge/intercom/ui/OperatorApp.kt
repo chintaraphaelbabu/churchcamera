@@ -42,7 +42,6 @@ data class OperatorActions(
     val connect: (DiscoveredServer) -> Unit,
     val connectManual: (String) -> Unit = {},
     val scanServerQr: () -> Unit = {},
-    val cameraOnly: () -> Unit = {},
     val retryDiscovery: () -> Unit,
     val retryConnection: () -> Unit,
     val leave: () -> Unit,

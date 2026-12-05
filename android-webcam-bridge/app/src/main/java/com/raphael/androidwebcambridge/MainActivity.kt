@@ -81,7 +81,6 @@ class MainActivity : ComponentActivity() {
                                 connect = session::connect,
                                 connectManual = ::connectManual,
                                 scanServerQr = { onQrScanned = ::connectManual; qrScanner.launch(ScanOptions().setPrompt("Scan server QR code").setBeepEnabled(false)) },
-                                cameraOnly = { requestCameraOnly = { cameraOnly = true }; requestCameraPermission() },
                                 retryDiscovery = session::retryDiscovery,
                                 retryConnection = session::retryConnection,
                                 leave = session::leave,

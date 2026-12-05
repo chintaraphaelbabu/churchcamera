@@ -110,6 +110,8 @@ class ProtocolTest {
         message as RoomListMessage
         assertEquals(listOf("MEDIA", "SECURITY"), message.rooms.map { it.name })
         assertEquals("open", message.rooms[0].status)
+        assertEquals(listOf(1, 4), message.rooms[0].takenCameras)
+        assertEquals(listOf(7), message.rooms[1].takenCameras)
         assertEquals("grace", message.rooms[1].status)
         assertEquals(false, message.rooms[1].directorPresent)
         assertEquals("2026-10-22T10:05:00.000Z", message.rooms[1].graceDeadline)

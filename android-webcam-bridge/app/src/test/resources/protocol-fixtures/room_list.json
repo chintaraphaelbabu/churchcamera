@@ -6,7 +6,8 @@
       "status": "open",
       "directorPresent": true,
       "operatorCount": 2,
-      "capacity": 11
+      "capacity": 11,
+      "takenCameras": [1, 4]
     },
     {
       "name": "SECURITY",
@@ -14,6 +15,7 @@
       "directorPresent": false,
       "operatorCount": 1,
       "capacity": 11,
+      "takenCameras": [7],
       "graceDeadline": "2026-10-22T10:05:00.000Z"
     }
   ]

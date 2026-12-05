@@ -379,6 +379,7 @@ data class RoomSummary(
     val directorPresent: Boolean,
     val operatorCount: Int,
     val capacity: Int,
+    val takenCameras: List<Int> = emptyList(),
     val graceDeadline: String? = null,
 )
 

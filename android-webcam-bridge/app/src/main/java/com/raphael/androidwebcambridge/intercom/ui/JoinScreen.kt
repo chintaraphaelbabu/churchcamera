@@ -14,7 +14,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -169,21 +168,6 @@ private fun RoomLobby(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Camera slot",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                (1..10).forEach { slot ->
-                    androidx.compose.material3.FilterChip(
-                        selected = (state.cameraNumber ?: 1) == slot,
-                        onClick = { actions.setCameraNumber(slot) },
-                        label = { Text(slot.toString()) },
-                    )
-                }
-            }
         }
     }
 
@@ -202,7 +186,9 @@ private fun RoomLobby(
         rooms.forEach { room ->
             RoomCard(
                 room = room,
+                selectedCameraNumber = state.cameraNumber ?: 1,
                 canJoin = state.displayName.isNotBlank(),
+                onSelectCamera = actions.setCameraNumber,
                 onJoin = { actions.joinRoom(room.name, state.cameraNumber ?: 1) },
             )
             Spacer(Modifier.height(10.dp))
@@ -213,7 +199,9 @@ private fun RoomLobby(
 @Composable
 private fun RoomCard(
     room: RoomSummary,
+    selectedCameraNumber: Int,
     canJoin: Boolean,
+    onSelectCamera: (Int) -> Unit,
     onJoin: () -> Unit,
 ) {
     Surface(
@@ -221,10 +209,9 @@ private fun RoomCard(
         color = MaterialTheme.colorScheme.surfaceVariant,
         shape = RoundedCornerShape(12.dp),
     ) {
-        Row(
+        Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -239,7 +226,23 @@ private fun RoomCard(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            Button(onClick = onJoin, enabled = canJoin) {
+            Text("Choose an available camera slot", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                (1..10).forEach { slot ->
+                    val taken = slot in room.takenCameras
+                    androidx.compose.material3.FilterChip(
+                        selected = selectedCameraNumber == slot,
+                        enabled = !taken,
+                        onClick = { onSelectCamera(slot) },
+                        label = { Text(if (taken) "$slot · taken" else slot.toString()) },
+                    )
+                }
+            }
+            Button(
+                onClick = onJoin,
+                enabled = canJoin && selectedCameraNumber !in room.takenCameras,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Text("Join")
             }
         }
