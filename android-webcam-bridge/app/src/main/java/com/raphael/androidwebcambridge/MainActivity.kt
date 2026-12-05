@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var session: SessionController
     private var pendingJoin: (() -> Unit)? = null
     private var requestCameraOnly: (() -> Unit)? = null
+    private var pendingCameraJoin: (() -> Unit)? = null
     private var onQrScanned: ((String) -> Unit)? = null
 
     private val qrScanner = registerForActivityResult(ScanContract()) { result ->
@@ -50,7 +51,14 @@ class MainActivity : ComponentActivity() {
 
     private val cameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { granted -> if (granted) requestCameraOnly?.invoke() }
+    ) { granted ->
+        val join = pendingCameraJoin
+        pendingCameraJoin = null
+        val cameraOnly = requestCameraOnly
+        requestCameraOnly = null
+        if (granted) (join ?: cameraOnly)?.invoke()
+        else if (join != null) Toast.makeText(this, "Camera access is required to join as an operator.", Toast.LENGTH_LONG).show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,9 +74,13 @@ class MainActivity : ComponentActivity() {
                         onPttPress = session::pressPtt,
                         onPttRelease = session::releasePtt,
                         transmitting = state.transmitting,
-                        onLeaveIntercom = {
-                            session.leave()
-                            cameraOnly = false
+                        onLeaveIntercom = if (state.isSessionActive) {
+                            {
+                                session.leave()
+                                cameraOnly = false
+                            }
+                        } else {
+                            null
                         },
                     )
                 }
@@ -107,6 +119,15 @@ class MainActivity : ComponentActivity() {
 
     private fun joinRoomWithMicrophone(room: String, camera: Int) {
         val join = { session.joinRoom(room, cameraNumber = camera) }
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            pendingCameraJoin = { requestMicrophonePermission(join) }
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            return
+        }
+        requestMicrophonePermission(join)
+    }
+
+    private fun requestMicrophonePermission(join: () -> Unit) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             join()
         } else {

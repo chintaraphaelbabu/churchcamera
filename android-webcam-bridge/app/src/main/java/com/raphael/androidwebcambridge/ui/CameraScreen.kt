@@ -67,7 +67,7 @@ fun CameraScreen(
     onPttPress: () -> Unit = {},
     onPttRelease: () -> Unit = {},
     transmitting: Boolean = false,
-    onLeaveIntercom: () -> Unit = {},
+    onLeaveIntercom: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
