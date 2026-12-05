@@ -12,6 +12,10 @@ class IntercomServerAddressTest {
             IntercomServerAddress.parse("192.168.1.20:8080")?.controlUrl,
         )
         assertEquals(
+            "ws://192.168.1.20:8765/ws",
+            IntercomServerAddress.parse("192.168.1.20")?.controlUrl,
+        )
+        assertEquals(
             "wss://comms.example:443/custom/ws",
             IntercomServerAddress.parse("wss://comms.example/custom/ws")?.controlUrl,
         )

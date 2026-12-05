@@ -19,6 +19,8 @@ data class IntercomServerAddress(
         get() = "${if (host.contains(':')) "[$host]" else host}:$port"
 
     companion object {
+        private const val DEFAULT_CONTROL_PORT = 8765
+
         /** Accepts a server origin or its control websocket URL, as used by server QR codes. */
         fun parse(value: String): IntercomServerAddress? {
             val input = value.trim().takeIf(String::isNotEmpty) ?: return null
@@ -31,7 +33,7 @@ data class IntercomServerAddress(
             val host = uri.host?.takeIf(String::isNotBlank) ?: return null
             if (uri.userInfo != null || uri.rawQuery != null || uri.rawFragment != null) return null
             val secure = uri.scheme.equals("https", true) || uri.scheme.equals("wss", true)
-            val port = uri.port.takeIf { it in 1..65535 } ?: if (secure) 443 else 80
+            val port = uri.port.takeIf { it in 1..65535 } ?: if (secure) 443 else DEFAULT_CONTROL_PORT
             val path = uri.path.orEmpty().trimEnd('/').let { path ->
                 if (path.isEmpty() || path == "/") "/ws" else path
             }
