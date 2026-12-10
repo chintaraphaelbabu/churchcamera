@@ -3,14 +3,39 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      github-actions:
+        patterns:
+          - "*"
 
   - package-ecosystem: npm
     directory: /obs-relay
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      npm-dependencies:
+        patterns:
+          - "*"
 
   - package-ecosystem: gradle
     directory: /android-webcam-bridge
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 3
+    groups:
+      android-libraries:
+        patterns:
+          - "androidx.*"
+          - "com.google.mlkit:*"
+          - "com.squareup.okhttp3:*"
+          - "org.jetbrains.kotlinx:*"
+
+      android-build-tools:
+        patterns:
+          - "com.android.application"
+          - "org.jetbrains.kotlin.*"
+          - "org.jlleitschuh.gradle.ktlint"
+          - "gradle-wrapper"
