@@ -12,6 +12,12 @@ function summarizeSceneMatch(items, sourceName) {
   return items.some((item) => item.sourceName === sourceName && item.sceneItemEnabled !== false);
 }
 
+function getTallyState(programItems, previewItems, sourceName) {
+  const inProgram = summarizeSceneMatch(programItems, sourceName);
+  const inPreview = summarizeSceneMatch(previewItems, sourceName);
+  return { state: inProgram ? 'PROGRAM' : inPreview ? 'PREVIEW' : 'IDLE', inProgram, inPreview };
+}
+
 // Extract the proxy device id if the browser source URL points to the relay proxy:
 // e.g. http://localhost:3000/api/stream/dev123 or https://192.168.1.10:3443/api/stream/dev123?token=xyz
 function proxyDeviceIdFromUrl(rawUrl) {
@@ -128,10 +134,50 @@ function buildRegistrationHeartbeatPayload(body) {
   return { id, name, sourceName, url, batteryLevel, rtt };
 }
 
+function validateDevicePayload(payload, { requireUrl = false } = {}) {
+  const value = payload || {};
+  const boundedString = (field, max) => {
+    if (value[field] === undefined) return null;
+    if (typeof value[field] !== 'string' || value[field].trim().length === 0 || value[field].length > max) {
+      return `${field} must be a non-empty string of at most ${max} characters`;
+    }
+    return null;
+  };
+
+  if (value.id !== undefined && (typeof value.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value.id))) {
+    return { ok: false, error: 'id must contain only bounded identifier characters' };
+  }
+  for (const [field, max] of [['name', 120], ['sourceName', 120]]) {
+    const error = boundedString(field, max);
+    if (error) return { ok: false, error };
+  }
+  if (requireUrl && (typeof value.url !== 'string' || value.url.trim() === '')) {
+    return { ok: false, error: 'url required' };
+  }
+  if (value.url !== undefined) {
+    try {
+      const parsed = new URL(value.url);
+      if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || value.url.length > 2048) {
+        return { ok: false, error: 'url must be an HTTP(S) URL with a host' };
+      }
+    } catch (_) {
+      return { ok: false, error: 'url must be an HTTP(S) URL with a host' };
+    }
+  }
+  if (value.batteryLevel !== undefined && (value.batteryLevel === null || typeof value.batteryLevel !== 'number' || !Number.isFinite(value.batteryLevel) || value.batteryLevel < -1 || value.batteryLevel > 100)) {
+    return { ok: false, error: 'batteryLevel must be between -1 and 100' };
+  }
+  if (value.rtt !== undefined && (typeof value.rtt !== 'number' || !Number.isFinite(value.rtt) || value.rtt < 0)) {
+    return { ok: false, error: 'rtt must be a finite nonnegative number' };
+  }
+  return { ok: true };
+}
+
 module.exports = {
   DEFAULT_SOURCE_NAME,
   normalizeObsUrl,
   summarizeSceneMatch,
+  getTallyState,
   hostFromUrl,
   proxyDeviceIdFromUrl,
   isDefaultSourceName,
@@ -140,4 +186,5 @@ module.exports = {
   isDeviceFresh,
   buildDeviceRecord,
   buildRegistrationHeartbeatPayload,
+  validateDevicePayload,
 };

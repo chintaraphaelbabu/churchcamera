@@ -2,6 +2,7 @@
 const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
+const WebSocket = require('ws');
 
 const HOST = 'localhost';
 const PORT = 3001;
@@ -10,7 +11,7 @@ const READY_POLL_MS = 100;
 
 const relay = spawn('node', [path.join(__dirname, '..', 'relay.js')], {
   stdio: ['ignore', 'pipe', 'pipe'],
-  env: { ...process.env, ADMIN_PORT: String(PORT), POLL_ON_START: 'false' },
+  env: { ...process.env, ADMIN_PORT: String(PORT), POLL_ON_START: 'false', RELAY_AUTH_TOKEN: 'smoke-relay-token' },
 });
 
 let stdout = '';
@@ -70,12 +71,28 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function request(method, urlPath, payload) {
+function openTallySocket(deviceId) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://${HOST}:${PORT}/tally`);
+    const timer = setTimeout(() => reject(new Error('tally websocket did not authenticate')), 3000);
+    ws.once('open', () => ws.send(JSON.stringify({ type: 'auth', deviceId, token: 'smoke-relay-token' })));
+    ws.once('message', (data) => {
+      clearTimeout(timer);
+      const message = JSON.parse(data.toString());
+      if (message.type !== 'auth' || message.ok !== true) reject(new Error('tally websocket auth was not acknowledged'));
+      else resolve(ws);
+    });
+    ws.once('error', reject);
+  });
+}
+
+function request(method, urlPath, payload, authenticated = true) {
   return new Promise((resolve, reject) => {
     const body = payload === undefined ? null : JSON.stringify(payload);
     const headers = body === null
       ? {}
       : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) };
+    if (authenticated) headers.Authorization = 'Bearer smoke-relay-token';
 
     const req = http.request({ hostname: HOST, port: PORT, path: urlPath, method, headers }, (res) => {
       let text = '';
@@ -91,6 +108,7 @@ function request(method, urlPath, payload) {
 
 async function waitForReady() {
   const startedAt = Date.now();
+  let checkedAuth = false;
   const deadline = startedAt + READY_TIMEOUT_MS;
   let lastError = 'no response yet';
 
@@ -99,8 +117,10 @@ async function waitForReady() {
       throw new Error(`relay exited before listening (code=${childExit.code}, signal=${childExit.signal})`);
     }
     try {
+      const unauthenticated = await request('GET', '/api/devices', undefined, false);
+      if (unauthenticated.statusCode === 401) checkedAuth = true;
       const res = await request('GET', '/api/devices');
-      if (res.statusCode === 200) {
+      if (res.statusCode === 200 && checkedAuth) {
         console.log(`PASS: relay ready after ${Date.now() - startedAt}ms (/api/devices returned 200)`);
         return;
       }
@@ -172,6 +192,16 @@ async function main() {
     return;
   }
   console.log('PASS: /api/devices reports latencyMs=40 for supplied rtt=80');
+
+  const firstSocket = await openTallySocket(registeredId);
+  const secondSocket = await openTallySocket(registeredId);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('old tally socket was not replaced')), 3000);
+    firstSocket.once('close', () => { clearTimeout(timer); resolve(); });
+  });
+  if (secondSocket.readyState !== WebSocket.OPEN) throw new Error('new tally socket was closed by old socket cleanup');
+  console.log('PASS: authenticated tally replacement closes the old socket without removing the new mapping');
+  secondSocket.close();
 
   finish(0);
 }

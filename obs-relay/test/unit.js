@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const {
   normalizeObsUrl,
   summarizeSceneMatch,
+  getTallyState,
   hostFromUrl,
   proxyDeviceIdFromUrl,
   isDefaultSourceName,
@@ -14,6 +15,7 @@ const {
   isDeviceFresh,
   buildDeviceRecord,
   buildRegistrationHeartbeatPayload,
+  validateDevicePayload,
 } = require('../lib/pure');
 const { publishRelayService } = require('../lib/discovery');
 
@@ -36,6 +38,32 @@ test('buildRegistrationHeartbeatPayload preserves missing fields as undefined', 
     id: undefined, name: undefined, sourceName: undefined,
     url: undefined, batteryLevel: undefined, rtt: undefined,
   });
+});
+
+test('validateDevicePayload accepts a bounded phone registration payload', () => {
+  assert.deepEqual(validateDevicePayload({
+    id: 'phone-1', name: 'Pixel 8', sourceName: 'Cam 1',
+    url: 'http://192.168.1.20:8787', batteryLevel: 0, rtt: 0,
+  }), { ok: true });
+});
+
+test('validateDevicePayload rejects malformed identity, URL, battery, and RTT input', () => {
+  for (const payload of [
+    { id: '../devices', url: 'http://phone.local' },
+    { id: 'phone', url: 'file:///etc/passwd' },
+    { id: 'phone', url: 'http://' },
+    { id: 'phone', url: 'http://phone.local', batteryLevel: null },
+    { id: 'phone', url: 'http://phone.local', batteryLevel: 101 },
+    { id: 'phone', url: 'http://phone.local', rtt: -1 },
+    { id: 'phone', url: 'http://phone.local', rtt: Infinity },
+  ]) {
+    assert.equal(validateDevicePayload(payload).ok, false, JSON.stringify(payload));
+  }
+});
+
+test('validateDevicePayload distinguishes missing battery from null', () => {
+  assert.equal(validateDevicePayload({ url: 'http://phone.local' }).ok, true);
+  assert.equal(validateDevicePayload({ url: 'http://phone.local', batteryLevel: null }).ok, false);
 });
 
 test('publishRelayService advertises the relay as a TCP DNS-SD service', () => {
@@ -77,6 +105,20 @@ test('summarizeSceneMatch requires a matching item', () => {
   assert.equal(summarizeSceneMatch(items, 'Missing'), false);
   assert.equal(summarizeSceneMatch([], 'Cam A'), false);
   assert.equal(summarizeSceneMatch(items, 'cam a'), false);
+});
+
+test('getTallyState shares Program/Preview precedence for relay paths', () => {
+  assert.deepEqual(getTallyState(
+    [{ sourceName: 'Cam 1' }],
+    [{ sourceName: 'Cam 1' }],
+    'Cam 1'
+  ), { state: 'PROGRAM', inProgram: true, inPreview: true });
+  assert.deepEqual(getTallyState([], [{ sourceName: 'Cam 1' }], 'Cam 1'), {
+    state: 'PREVIEW', inProgram: false, inPreview: true,
+  });
+  assert.deepEqual(getTallyState([], [], 'Cam 1'), {
+    state: 'IDLE', inProgram: false, inPreview: false,
+  });
 });
 
 test('summarizeSceneMatch rejects matching items that are explicitly disabled', () => {

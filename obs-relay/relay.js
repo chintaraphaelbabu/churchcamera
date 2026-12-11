@@ -3,11 +3,12 @@ const http = require('http');
 const https = require('https');
 const WebSocket = require('ws');
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const { Bonjour } = require('bonjour-service');
 const {
   normalizeObsUrl,
-  summarizeSceneMatch,
+  getTallyState,
   hostFromUrl,
   proxyDeviceIdFromUrl,
   isDefaultSourceName,
@@ -16,6 +17,7 @@ const {
   isDeviceFresh,
   buildDeviceRecord,
   buildRegistrationHeartbeatPayload,
+  validateDevicePayload,
 } = require('./lib/pure');
 const { publishRelayService } = require('./lib/discovery');
 
@@ -31,6 +33,26 @@ const RELAY_HOST = process.env.RELAY_HOST || '';
 const HTTPS_PORT = process.env.HTTPS_PORT || 3443;
 const TLS_PFX = process.env.TLS_PFX || path.join(__dirname, 'certs', 'relay.p12');
 const TLS_PASSWORD = process.env.TLS_PASSWORD || 'changeit';
+const RELAY_AUTH_TOKEN = (process.env.RELAY_AUTH_TOKEN || '').trim();
+const RELAY_ALLOW_INSECURE = process.env.RELAY_ALLOW_INSECURE === 'true';
+if (!RELAY_AUTH_TOKEN && !RELAY_ALLOW_INSECURE) {
+  console.error('RELAY_AUTH_TOKEN is required; set RELAY_ALLOW_INSECURE=true only for local development/tests.');
+  process.exit(1);
+}
+function tokenMatches(candidate) {
+  if (typeof candidate !== 'string' || !RELAY_AUTH_TOKEN) return false;
+  const actual = Buffer.from(candidate);
+  const expected = Buffer.from(RELAY_AUTH_TOKEN);
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+function hasRelayAuth(req) {
+  if (RELAY_ALLOW_INSECURE) return true;
+  const header = req.headers.authorization || '';
+  return header.startsWith('Bearer ') && tokenMatches(header.slice(7));
+}
+function hasWebSocketAuth(msg) {
+  return RELAY_ALLOW_INSECURE || tokenMatches(msg.token);
+}
 
 // devices store
 const DEVICES_FILE = path.join(__dirname, 'devices.json');
@@ -99,8 +121,8 @@ async function collectDiagnostics() {
     .filter((device) => device && device.url)
     .map((device) => {
       const sourceName = getDeviceSourceName(device, SOURCE_NAME);
-      const inProgram = summarizeSceneMatch(programItems, sourceName);
-      const inPreview = summarizeSceneMatch(previewItems, sourceName);
+      const tally = getTallyState(programItems, previewItems, sourceName);
+      const { inProgram, inPreview } = tally;
       const ageMs = getDeviceAgeMs(device, Date.now());
       return {
         id: device.id,
@@ -114,7 +136,7 @@ async function collectDiagnostics() {
         latencyMs: device.latencyMs || null,
         fresh: isDeviceFresh(device, Date.now(), DEVICE_STALE_MS),
         ageMs,
-        state: inProgram ? 'PROGRAM' : inPreview ? 'PREVIEW' : 'IDLE',
+        state: tally.state,
         inProgram,
         inPreview,
       };
@@ -339,9 +361,7 @@ async function evaluateTally() {
 
     deviceList.forEach((device) => {
       const sourceName = getDeviceSourceName(device, SOURCE_NAME);
-      const programHas = summarizeSceneMatch(programItems, sourceName);
-      const previewHas = summarizeSceneMatch(previewItems, sourceName);
-      const state = programHas ? 'PROGRAM' : previewHas ? 'PREVIEW' : 'IDLE';
+      const { state } = getTallyState(programItems, previewItems, sourceName);
       pushTallyViaWs(device, state);
     });
     void publishAdminState('tally');
@@ -555,6 +575,14 @@ function startAdmin(){
   console.log('Loaded devices:', Object.keys(devices).length);
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+  app.use('/api', (req, res, next) => {
+    if (!hasRelayAuth(req)) return res.status(401).json({ error: 'relay authentication required' });
+    next();
+  });
+  app.use('/events', (req, res, next) => {
+    if (!hasRelayAuth(req)) return res.status(401).json({ error: 'relay authentication required' });
+    next();
+  });
   app.use('/', express.static(path.join(__dirname,'admin')));
   app.get('/events', (req, res) => {
     res.writeHead(200, {
@@ -591,7 +619,8 @@ function startAdmin(){
   });
   app.post('/api/register', (req,res)=>{
     const payload = buildRegistrationHeartbeatPayload(req.body);
-    if(!payload.url) return res.status(400).json({error:'url required'});
+    const validation = validateDevicePayload(payload, { requireUrl: true });
+    if (!validation.ok) return res.status(400).json({ error: validation.error });
     const device = upsertDevice(payload);
     console.log('REGISTER', { id: device.id, name: device.name, sourceName: device.sourceName, url: device.url });
     scheduleAutoMatch();
@@ -601,7 +630,8 @@ function startAdmin(){
   });
   app.post('/api/ping', (req,res)=>{
     const payload = buildRegistrationHeartbeatPayload(req.body);
-    if(!payload.url) return res.status(400).json({error:'url required'});
+    const validation = validateDevicePayload(payload, { requireUrl: true });
+    if (!validation.ok) return res.status(400).json({ error: validation.error });
     const device = upsertDevice(payload);
     console.log('PING', { id: device.id, name: device.name, sourceName: device.sourceName, url: device.url });
     scheduleAutoMatch();
@@ -633,92 +663,46 @@ function startAdmin(){
     res.json({ ok: true, sent });
   });
 
-  // ponytail: proxy MJPG from phone over plain HTTP for OBS — OBS Browser Source connects to localhost
-  // so phone IP changes never require modifying the OBS Browser Source URL.
-  app.get('/api/stream/:id', async (req, res) => {
-    const device = devices[req.params.id];
-    if (!device || !device.url) return res.status(404).json({ error: 'device not found or has no stream url' });
-
-    let targetUrl;
-    try {
-      const parsed = new URL(device.url.replace(/\/+$/, '') + '/stream.mjpg');
-      // Forward any token from query param if provided, otherwise preserve device token if already present
-      if (req.query.token && typeof req.query.token === 'string') {
-        parsed.searchParams.set('token', req.query.token);
-      }
-      targetUrl = parsed.toString();
-    } catch (_) {
-      targetUrl = device.url.replace(/\/+$/, '') + '/stream.mjpg';
-    }
-
-    let proxyRes = null;
-    try {
-      proxyRes = await new Promise((resolve, reject) => {
-        const client = targetUrl.startsWith('https://') ? https : http;
-        const options = targetUrl.startsWith('https://') ? { rejectUnauthorized: false } : {};
-        const request = client.get(targetUrl, options, resolve);
-        request.on('error', reject);
-        request.setTimeout(10000, () => {
-          request.destroy(new Error('Connection to phone stream timed out'));
-        });
-      });
-
-      if (proxyRes.statusCode && (proxyRes.statusCode < 200 || proxyRes.statusCode >= 300)) {
-        res.status(proxyRes.statusCode).end();
-        proxyRes.destroy();
-        return;
-      }
-
-      res.writeHead(200, {
-        'Content-Type': 'multipart/x-mixed-replace; boundary=frame',
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        Pragma: 'no-cache',
-        Expires: '0',
-        Connection: 'close',
-      });
-      proxyRes.pipe(res);
-
-      res.on('close', () => { proxyRes?.destroy(); proxyRes = null; });
-      res.on('error', () => { proxyRes?.destroy(); proxyRes = null; });
-      proxyRes.on('error', () => { res.destroy(); proxyRes = null; });
-    } catch (e) {
-      console.warn('stream proxy error for device', req.params.id, e?.message);
-      if (!res.headersSent) res.status(502).json({ error: 'bad gateway connecting to phone stream' });
-    }
-  });
-
+  // Video stays on the documented direct, authenticated phone MJPEG route.
+  // The old relay proxy was an SSRF boundary and is intentionally removed.
   const attachWebSocket = (server) => {
     const wss = new WebSocket.Server({ server });
-    wss.on('connection', (ws) => {
+    wss.on('connection', (ws, request) => {
+    if (!request.url || request.url.split('?')[0] !== '/tally') {
+      ws.close(1008, 'tally path required');
+      return;
+    }
     let deviceId = null;
+    const authTimeout = setTimeout(() => {
+      if (!deviceId) ws.close(1008, 'authentication required');
+    }, 5000);
     ws._lastPong = Date.now();
     ws.on('pong', () => { ws._lastPong = Date.now(); });
     ws.on('message', (data) => {
       try {
         const msg = JSON.parse(data);
         if (msg.type === 'auth' && msg.deviceId) {
+          if (!hasWebSocketAuth(msg) || typeof msg.deviceId !== 'string' || !devices[msg.deviceId]) {
+            ws.close(1008, 'authentication failed');
+            return;
+          }
+          const previous = phoneSockets.get(msg.deviceId);
+          if (previous && previous !== ws) previous.close(4001, 'replaced by newer connection');
+          clearTimeout(authTimeout);
           deviceId = msg.deviceId;
           phoneSockets.set(deviceId, ws);
           console.log('Tally WebSocket auth:', deviceId);
-          // ponytail: auto-register on auth — eliminates separate POST /api/register
-          const payload = {
-            id: msg.deviceId,
-            name: msg.name || msg.deviceName || '',
-            sourceName: msg.sourceName || '',
-            url: msg.url || msg.deviceUrl || '',
-            batteryLevel: msg.batteryLevel !== undefined ? msg.batteryLevel : -1,
-            rtt: msg.rtt !== undefined ? msg.rtt : undefined,
-          };
-          const device = upsertDevice(payload);
-          console.log('AUTO-REGISTER via auth:', { id: device.id, name: device.name, url: device.url || '(none)' });
-          scheduleAutoMatch();
+          ws.send(JSON.stringify({ type: 'auth', ok: true }));
           void evaluateTally();
-          void publishAdminState('auth-register');
         }
       } catch (e) { console.warn('WS message parse error', e?.message); }
     });
     ws.on('close', () => {
-      if (deviceId) { phoneSockets.delete(deviceId); console.log('Tally WebSocket disconnected:', deviceId); }
+      clearTimeout(authTimeout);
+      if (deviceId && phoneSockets.get(deviceId) === ws) {
+        phoneSockets.delete(deviceId);
+        console.log('Tally WebSocket disconnected:', deviceId);
+      }
     });
     ws.on('error', (e) => { console.warn('Tally WS error', e?.message); });
     });
