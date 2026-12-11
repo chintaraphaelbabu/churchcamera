@@ -524,6 +524,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
     fun applyRemoteUpdate(query: Map<String, String?>) {
         query["relayHost"]?.let { rh -> if (rh.isNotBlank()) setRelayHost(rh) }
         query["relaySourceName"]?.let { rn -> if (rn.isNotBlank()) setRelaySourceName(rn) }
+        query["relayAuthToken"]?.let { token -> if (token.isNotBlank()) relayManager.setRelayAuthToken(token) }
         updateState { current ->
             val nextSettings = BridgeSettings.fromQuery(query, current.settings)
             val tallyStr = query["tallyState"]

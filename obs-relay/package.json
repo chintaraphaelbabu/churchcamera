@@ -5,7 +5,7 @@
   "main": "relay.js",
   "scripts": {
     "start": "node relay.js",
-    "lint": "eslint relay.js lib/pure.js lib/discovery.js test/unit.js test/smoke.js",
+    "lint": "eslint relay.js lib/pure.js lib/discovery.js lib/device-store.js test/unit.js test/smoke.js",
     "test": "node --test test/unit.js && node test/smoke.js"
   },
   "dependencies": {
@@ -14,6 +14,9 @@
     "node-fetch": "^3.3.2",
     "obs-websocket-js": "^5.0.0",
     "ws": "^8.23.1"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

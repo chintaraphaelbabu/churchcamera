@@ -23,6 +23,14 @@ class SmokeTest {
     }
 
     @Test
+    fun relayAuthorizationHeaderRequiresConfiguredToken() {
+        assertEquals(null, relayAuthorizationHeader(null))
+        assertEquals(null, relayAuthorizationHeader("  "))
+        assertEquals("Bearer relay-secret", relayAuthorizationHeader(" relay-secret "))
+        assertEquals(null, relayAuthorizationHeader("relay\nsecret"))
+    }
+
+    @Test
     fun relayUrlUsesResolvedDnsSdAddressAndPort() {
         assertEquals("http://192.168.1.25:3000", relayUrlForAddress("192.168.1.25", 3000))
         assertEquals(null, relayUrlForAddress("fe80::1234%wlan0", 3000))

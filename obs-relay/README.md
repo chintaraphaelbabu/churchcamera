@@ -27,8 +27,8 @@ Each device stores its own `sourceName`. The relay auto-matches a phone to an OB
 2. It subscribes to OBS scene/source events (Program/Preview scene changes, scene item enable/create/remove/reindex, input show state, input create/remove/rename).
 3. It discovers `browser_source` inputs, reads each input's URL hostname, and maps it to the device whose callback URL has the same hostname. Phones with a blank, Android-model, or `SOURCE_NAME` source name are auto-matched and persisted with `sourceNameAuto = true`.
 4. For each fresh device it checks whether the device's source name is present and enabled in Program and Preview.
-5. The phone opens a WebSocket at `/tally` and sends `{"type":"auth","deviceId":"..."}`. The relay upserts the device from that message and pushes tally updates over the socket.
-6. The relay also accepts `POST /api/register` and `POST /api/ping`; the phone heartbeats every 10 seconds. A heartbeat that only sends the Android model does not overwrite an auto-matched source name.
+5. The phone opens a WebSocket at `/tally` and authenticates an already-registered device. The relay accepts only the newest authenticated socket for each device and pushes tally updates over it.
+6. The relay also accepts authenticated `POST /api/register` and `POST /api/ping`; the phone heartbeats every 10 seconds. A heartbeat that only sends the Android model does not overwrite an auto-matched source name.
 7. The relay advertises its HTTP endpoint as a DNS-SD `_churchcam._tcp.local` service using the configured admin port. Android discovers and resolves this service through the platform NSD API; UDP broadcast on port `9999` remains as a fallback.
 
 A device is considered stale after 10 seconds without a ping (`DEVICE_STALE_MS`). Devices are removed after 5 minutes without a ping (`DEVICE_GC_AGE_MS`).
@@ -43,6 +43,8 @@ http://localhost:3000
 
 If a TLS certificate exists at `TLS_PFX` (default `certs/relay.p12`), the same admin UI and relay WebSocket are also served on HTTPS port `3443`.
 
+On first use, enter the `RELAY_AUTH_TOKEN` in the **Relay token** field. It is kept in this browser's local storage and sent as an `Authorization: Bearer` header; it is never included in URLs. The page uses authenticated polling for diagnostics, so it also works in browsers that cannot add headers to `EventSource`.
+
 The page shows:
 
 - OBS connection state and current Program/Preview scene
@@ -56,7 +58,7 @@ On Windows, you can also start the relay by double-clicking `start-relay.bat` in
 
 ## Phone registration
 
-Registration is automatic over the relay WebSocket: when a phone opens `/tally` and sends an `auth` message, the relay upserts the device. The phone also registers over HTTP during setup, and the HTTP endpoints remain available:
+Registration remains an explicit HTTP operation; WebSocket identity is not registration. Every API and `/events` request requires `Authorization: Bearer $RELAY_AUTH_TOKEN`. A `/tally` auth message must include the configured token and an already-registered device ID. The HTTP endpoints are:
 
 - `POST /api/register` with `{ id?, name, sourceName, url, batteryLevel, rtt }`
 - `POST /api/ping` with the same fields
@@ -95,10 +97,12 @@ npm run lint
 - `POLL_ON_START` - set to `false` to skip the first tally scan
 - `DEVICE_STALE_MS` - stale threshold, default `10000`
 - `DEVICE_GC_AGE_MS` - device removal age, default `300000`
+- `RELAY_AUTH_TOKEN` - required bearer token for relay APIs and token field for `/tally` auth. Enter this same value in the phone dashboard's **Relay Auth Token** setting and the relay admin page's **Relay token** field.
+- `RELAY_ALLOW_INSECURE` - set to `true` only for explicit local development/tests; production fails closed when no token is configured
 
 ## Security
 
-The relay admin UI, relay WebSocket, and director microphone listen on all interfaces with no authentication. The phones' HTTP APIs are also unauthenticated. Anyone on the LAN can view devices and tally, control or stream from phones, and speak through the director mic. Use this on trusted networks only.
+The relay API, diagnostics/event stream, audio broadcast, and `/tally` identity assertions are authenticated. Device registration validates bounded IDs/strings, HTTP(S) callback URLs, battery values, and RTT. The legacy `/api/stream/:id` server-side proxy has been removed because direct authenticated phone MJPEG is the documented stream path and proxying registered URLs creates an SSRF boundary. OBS must use the phone's direct `/stream.mjpg?token=...` URL.
 
 ## Files you may care about
 
