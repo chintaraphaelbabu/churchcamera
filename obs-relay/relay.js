@@ -15,6 +15,7 @@ const {
   getDeviceAgeMs,
   isDeviceFresh,
   buildDeviceRecord,
+  buildRegistrationHeartbeatPayload,
 } = require('./lib/pure');
 const { publishRelayService } = require('./lib/discovery');
 
@@ -589,9 +590,9 @@ function startAdmin(){
     res.json(list);
   });
   app.post('/api/register', (req,res)=>{
-    const {id,name,sourceName,url,batteryLevel,rtt} = req.body || {};
-    if(!url) return res.status(400).json({error:'url required'});
-    const device = upsertDevice({ id, name, sourceName, url, batteryLevel, rtt });
+    const payload = buildRegistrationHeartbeatPayload(req.body);
+    if(!payload.url) return res.status(400).json({error:'url required'});
+    const device = upsertDevice(payload);
     console.log('REGISTER', { id: device.id, name: device.name, sourceName: device.sourceName, url: device.url });
     scheduleAutoMatch();
     void evaluateTally();
@@ -599,9 +600,9 @@ function startAdmin(){
     res.json({ok:true,id:device.id});
   });
   app.post('/api/ping', (req,res)=>{
-    const {id,name,sourceName,url,batteryLevel,rtt} = req.body || {};
-    if(!url) return res.status(400).json({error:'url required'});
-    const device = upsertDevice({ id, name, sourceName, url, batteryLevel, rtt });
+    const payload = buildRegistrationHeartbeatPayload(req.body);
+    if(!payload.url) return res.status(400).json({error:'url required'});
+    const device = upsertDevice(payload);
     console.log('PING', { id: device.id, name: device.name, sourceName: device.sourceName, url: device.url });
     scheduleAutoMatch();
     void evaluateTally();
