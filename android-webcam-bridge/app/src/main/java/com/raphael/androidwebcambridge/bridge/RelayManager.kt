@@ -372,7 +372,7 @@ class RelayManager(
         val sourceName = getRelaySourceName()?.takeIf { it.isNotBlank() } ?: name
 
         try {
-            withContext(Dispatchers.IO) {
+            val responseCode = withContext(Dispatchers.IO) {
                 val url = URL(relayHost.trimEnd('/') + "/api/ping")
                 val conn =
                     (url.openConnection() as HttpURLConnection).apply {
