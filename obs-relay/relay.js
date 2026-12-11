@@ -21,6 +21,7 @@ const {
 } = require('./lib/pure');
 const { publishRelayService } = require('./lib/discovery');
 const { createDeviceStore } = require('./lib/device-store');
+const { decideTally, sendTally } = require('./lib/tally');
 
 const OBS_ADDRESS = process.env.OBS_ADDRESS || 'ws://localhost:4455';
 const OBS_PASSWORD = process.env.OBS_PASSWORD || '';
@@ -219,10 +220,7 @@ let lastAdminState = null;
 
 // ponytail: tally pushed via WebSocket instead of HTTP — persistent phone→relay connection
 function pushTallyViaWs(device, state) {
-  const ws = phoneSockets.get(device.id);
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: 'tally', tallyState: state, sourceName: getDeviceSourceName(device, SOURCE_NAME) }));
-  }
+  sendTally(phoneSockets.get(device.id), device, state, SOURCE_NAME);
 }
 
 async function getSceneItems(sceneName) {
@@ -359,7 +357,7 @@ async function evaluateTally() {
 
     deviceList.forEach((device) => {
       const sourceName = getDeviceSourceName(device, SOURCE_NAME);
-      const { state } = getTallyState(programItems, previewItems, sourceName);
+      const state = decideTally(programItems, previewItems, sourceName);
       pushTallyViaWs(device, state);
     });
     void publishAdminState('tally');

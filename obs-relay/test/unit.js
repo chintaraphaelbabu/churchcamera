@@ -1,8 +1,9 @@
-// Unit tests for the relay's pure helpers. These never start a server, touch
-// OBS, read devices.json, or use the network or the real clock.
+// Unit tests for relay helpers. These do not touch OBS, read devices.json,
+// or use an external network or the real clock.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const WebSocket = require('ws');
 const { createDeviceStore } = require('../lib/device-store');
 
 const {
@@ -20,6 +21,7 @@ const {
   validateDevicePayload,
 } = require('../lib/pure');
 const { publishRelayService } = require('../lib/discovery');
+const { decideTally, sendTally } = require('../lib/tally');
 
 const SOURCE_NAME = 'Browser Full';
 
@@ -61,6 +63,26 @@ test('device store cleans up a failed atomic write', () => {
   assert.throws(() => store.save({ next: true }), /disk full/);
   assert.deepEqual(store.load(), { old: true });
   assert.deepEqual([...files.keys()], ['/devices.json']);
+});
+
+test('decideTally prioritizes PROGRAM, then PREVIEW, otherwise IDLE', () => {
+  assert.equal(decideTally([{ sourceName: 'Cam 1' }], [{ sourceName: 'Cam 1' }], 'Cam 1'), 'PROGRAM');
+  assert.equal(decideTally([], [{ sourceName: 'Cam 1' }], 'Cam 1'), 'PREVIEW');
+  assert.equal(decideTally([], [], 'Cam 1'), 'IDLE');
+});
+
+test('sendTally delivers the public tally message over an in-process WebSocket', async () => {
+  const server = new WebSocket.Server({ port: 0 });
+  await new Promise((resolve) => server.once('listening', resolve));
+  const client = new WebSocket(`ws://127.0.0.1:${server.address().port}`);
+  await new Promise((resolve) => client.once('open', resolve));
+
+  const message = new Promise((resolve) => client.once('message', (data) => resolve(JSON.parse(data))));
+  sendTally(server.clients.values().next().value, { sourceName: 'Cam 1' }, 'PREVIEW');
+
+  assert.deepEqual(await message, { type: 'tally', tallyState: 'PREVIEW', sourceName: 'Cam 1' });
+  client.close();
+  await new Promise((resolve) => server.close(resolve));
 });
 
 test('buildRegistrationHeartbeatPayload selects the shared device fields', () => {

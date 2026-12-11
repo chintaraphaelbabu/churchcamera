@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.raphael.androidwebcambridge.bridge.BridgeState
 import com.raphael.androidwebcambridge.bridge.BridgeViewModel
+import com.raphael.androidwebcambridge.bridge.ExposureControlPolicy
 import com.raphael.androidwebcambridge.ui.CameraScreen
 import com.raphael.androidwebcambridge.ui.theme.AndroidWebcamBridgeTheme
 
@@ -72,20 +73,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
             BridgeState.RailType.SHUTTER -> {
-                val shutterList = listOf(0, 1, 2, 4, 8, 15, 30, 60, 120, 250, 500)
                 when (keyCode) {
                     KeyEvent.KEYCODE_VOLUME_UP -> {
-                        val currentIndex = shutterList.indexOf(state.settings.shutterSpeedMs)
-                        if (currentIndex < shutterList.size - 1) {
-                            vm.setShutterSpeed(shutterList[currentIndex + 1])
-                        }
+                        vm.setShutterSpeed(ExposureControlPolicy.nextShutterSpeed(state.settings.shutterSpeedMs, 1))
                         return true
                     }
                     KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                        val currentIndex = shutterList.indexOf(state.settings.shutterSpeedMs)
-                        if (currentIndex > 0) {
-                            vm.setShutterSpeed(shutterList[currentIndex - 1])
-                        }
+                        vm.setShutterSpeed(ExposureControlPolicy.nextShutterSpeed(state.settings.shutterSpeedMs, -1))
                         return true
                     }
                 }
