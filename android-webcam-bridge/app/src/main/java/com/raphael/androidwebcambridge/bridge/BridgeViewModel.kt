@@ -227,6 +227,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
             ),
         )
     val state: StateFlow<BridgeState> = _state.asStateFlow()
+    private val stateUpdateLock = Any()
 
     init {
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
@@ -351,8 +352,6 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
             Log.w("BridgeVM", "network watch: ${e.message}")
         }
     }
-
-    private val stateUpdateLock = Any()
 
     private inline fun updateState(transform: (BridgeState) -> BridgeState): BridgeState =
         synchronized(stateUpdateLock) {
