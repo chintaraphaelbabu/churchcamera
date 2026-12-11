@@ -43,6 +43,8 @@ http://localhost:3000
 
 If a TLS certificate exists at `TLS_PFX` (default `certs/relay.p12`), the same admin UI and relay WebSocket are also served on HTTPS port `3443`.
 
+On first use, enter the `RELAY_AUTH_TOKEN` in the **Relay token** field. It is kept in this browser's local storage and sent as an `Authorization: Bearer` header; it is never included in URLs. The page uses authenticated polling for diagnostics, so it also works in browsers that cannot add headers to `EventSource`.
+
 The page shows:
 
 - OBS connection state and current Program/Preview scene
@@ -95,7 +97,7 @@ npm run lint
 - `POLL_ON_START` - set to `false` to skip the first tally scan
 - `DEVICE_STALE_MS` - stale threshold, default `10000`
 - `DEVICE_GC_AGE_MS` - device removal age, default `300000`
-- `RELAY_AUTH_TOKEN` - required bearer token for relay APIs and token field for `/tally` auth
+- `RELAY_AUTH_TOKEN` - required bearer token for relay APIs and token field for `/tally` auth. Enter this same value in the phone dashboard's **Relay Auth Token** setting and the relay admin page's **Relay token** field.
 - `RELAY_ALLOW_INSECURE` - set to `true` only for explicit local development/tests; production fails closed when no token is configured
 
 ## Security

@@ -2,6 +2,8 @@
 // OBS, read devices.json, or use the network or the real clock.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { createDeviceStore } = require('../lib/device-store');
 
 const {
   normalizeObsUrl,
@@ -20,6 +22,46 @@ const {
 const { publishRelayService } = require('../lib/discovery');
 
 const SOURCE_NAME = 'Browser Full';
+
+test('admin UI stores a token and sends bearer-authenticated requests', () => {
+  const html = fs.readFileSync(require('node:path').join(__dirname, '..', 'admin', 'index.html'), 'utf8');
+  assert.match(html, /localStorage\.setItem\('relay-auth-token'/);
+  assert.match(html, /Authorization: `Bearer \$\{relayToken\(\)\}`/);
+  assert.match(html, /authFetch\('\/api\/diagnostics'/);
+  assert.match(html, /authFetch\('\/api\/audio\/broadcast'/);
+  assert.match(html, /escapeHtml\(d\.sourceName/);
+});
+
+test('device store round trips atomically through temp file and rename', () => {
+  const files = new Map();
+  const calls = [];
+  const fakeFs = {
+    writeFileSync(file, value) { calls.push(['write', file]); files.set(file, value); },
+    renameSync(from, to) { calls.push(['rename', from, to]); files.set(to, files.get(from)); files.delete(from); },
+    readFileSync(file) { if (!files.has(file)) throw new Error('missing'); return files.get(file); },
+    unlinkSync(file) { files.delete(file); },
+  };
+  const store = createDeviceStore('/devices.json', fakeFs);
+  assert.equal(store.save({ phone: { id: 'phone' } }), true);
+  assert.deepEqual(store.load(), { phone: { id: 'phone' } });
+  assert.equal(calls[0][0], 'write');
+  assert.equal(calls[1][0], 'rename');
+  assert.equal(calls[1][2], '/devices.json');
+});
+
+test('device store cleans up a failed atomic write', () => {
+  const files = new Map([['/devices.json', '{"old":true}']]);
+  const fakeFs = {
+    writeFileSync(file) { files.set(file, '{}'); },
+    renameSync() { throw new Error('disk full'); },
+    unlinkSync(file) { files.delete(file); },
+    readFileSync(file) { return files.get(file); },
+  };
+  const store = createDeviceStore('/devices.json', fakeFs);
+  assert.throws(() => store.save({ next: true }), /disk full/);
+  assert.deepEqual(store.load(), { old: true });
+  assert.deepEqual([...files.keys()], ['/devices.json']);
+});
 
 test('buildRegistrationHeartbeatPayload selects the shared device fields', () => {
   const body = {

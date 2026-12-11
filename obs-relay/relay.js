@@ -20,6 +20,7 @@ const {
   validateDevicePayload,
 } = require('./lib/pure');
 const { publishRelayService } = require('./lib/discovery');
+const { createDeviceStore } = require('./lib/device-store');
 
 const OBS_ADDRESS = process.env.OBS_ADDRESS || 'ws://localhost:4455';
 const OBS_PASSWORD = process.env.OBS_PASSWORD || '';
@@ -56,15 +57,12 @@ function hasWebSocketAuth(msg) {
 
 // devices store
 const DEVICES_FILE = path.join(__dirname, 'devices.json');
+const deviceStore = createDeviceStore(DEVICES_FILE);
 let devices = {};
-function loadDevices(){
-  try{
-    const txt = fs.readFileSync(DEVICES_FILE,'utf8');
-    devices = JSON.parse(txt||'{}');
-  }catch(_){devices={}}
-}
+function loadDevices(){ devices = deviceStore.load(); }
 function saveDevices(){
-  try{fs.writeFileSync(DEVICES_FILE, JSON.stringify(devices,null,2));}catch(e){console.warn('failed to save devices',e.message)}
+  try { deviceStore.save(devices); }
+  catch (e) { console.warn('failed to save devices', e.message); }
 }
 function upsertDevice(payload) {
   const now = Date.now();

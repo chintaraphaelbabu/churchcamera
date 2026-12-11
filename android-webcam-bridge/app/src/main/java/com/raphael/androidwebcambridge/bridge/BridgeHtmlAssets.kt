@@ -320,6 +320,14 @@ object BridgeHtmlAssets {
                       </div>
                     </div>
                     <div class="control-group">
+                      <label>Relay Auth Token</label>
+                      <div style="font-size:11px; color:var(--sub); margin-top:4px">Required by the relay. Stored only on this phone; it is never shown after saving.</div>
+                      <div style="display:flex;gap:8px;margin-top:8px">
+                        <input id="relayAuthToken" type="password" autocomplete="off" placeholder="RELAY_AUTH_TOKEN" style="flex:1;padding:8px;border-radius:6px;border:1px solid #222;background:transparent;color:var(--text)" />
+                        <button id="btn-save-relay-token">Save</button>
+                      </div>
+                    </div>
+                    <div class="control-group">
                       <label>Source Name</label>
                       <div style="font-size:11px; color:var(--sub); margin-top:4px">This is the OBS Browser Source name for this phone, for example <code>phone1</code></div>
                       <div style="display:flex;gap:8px;margin-top:8px">
@@ -758,6 +766,15 @@ object BridgeHtmlAssets {
                 if (!val) return alert('Enter relay host');
                 document.getElementById('relay-status').textContent = 'Connecting...';
                 push({ relayHost: val }).then(() => document.getElementById('relay-status').textContent = 'Relay host saved');
+              };
+
+              document.getElementById('btn-save-relay-token').onclick = () => {
+                const val = document.getElementById('relayAuthToken').value;
+                if (!val) return alert('Enter relay auth token');
+                push({ relayAuthToken: val }).then(() => {
+                  document.getElementById('relayAuthToken').value = '';
+                  document.getElementById('relay-status').textContent = 'Relay token saved';
+                });
               };
 
               document.getElementById('btn-register-relay-source').onclick = () => {

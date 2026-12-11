@@ -18,6 +18,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
@@ -60,6 +61,16 @@ class RelayManager(
         startRelayHeartbeat()
     }
 
+    fun setRelayAuthToken(token: String) {
+        val normalized = normalizeRelayToken(token)
+        val previous = getRelayAuthToken()
+        if (normalized != previous) disconnectTallyWebSocket()
+        if (normalized == null) prefs.edit().remove("relay_auth_token").apply()
+        else prefs.edit().putString("relay_auth_token", normalized).apply()
+        scope.launch { registerWithRelay(getRelayHost(), getRelaySourceName()) }
+        startRelayHeartbeat()
+    }
+
     fun setRelaySourceName(sourceName: String) {
         val trimmedSourceName = sourceName.trim()
         prefs.edit().putString("relay_source_name", trimmedSourceName).apply()
@@ -99,6 +110,8 @@ class RelayManager(
     fun getRelayHost(): String? = prefs.getString("relay_host", null)
 
     private fun getRelaySourceName(): String? = prefs.getString("relay_source_name", null)
+
+    private fun getRelayAuthToken(): String? = normalizeRelayToken(prefs.getString("relay_auth_token", null))
 
     private fun getRelayDeviceId(): String? = prefs.getString("relay_device_id", null)
 
@@ -174,6 +187,7 @@ class RelayManager(
         val deviceId = getRelayDeviceId() ?: return
         if (tallyWs != null) return
         val wsUrl = host.replace("http://", "ws://").replace("https://", "wss://").trimEnd('/') + "/tally"
+        val token = getRelayAuthToken() ?: return
         val client =
             OkHttpClient.Builder()
                 .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -187,7 +201,7 @@ class RelayManager(
                         ws: WebSocket,
                         response: Response,
                     ) {
-                        ws.send(JSONObject().put("type", "auth").put("deviceId", deviceId).toString())
+                        ws.send(JSONObject().put("type", "auth").put("deviceId", deviceId).put("token", token).toString())
                     }
 
                     override fun onMessage(
@@ -215,7 +229,12 @@ class RelayManager(
                         reason: String,
                     ) {
                         tallyWs = null
-                        scheduleWsReconnect()
+                        if (code == 1008 || code == 4001) {
+                            tallyWsReconnectEnabled = false
+                            onDiscoveryStatus("Relay WebSocket authentication failed")
+                        } else {
+                            scheduleWsReconnect()
+                        }
                     }
 
                     override fun onFailure(
@@ -267,6 +286,11 @@ class RelayManager(
         sourceNameOverride: String? = null,
     ) {
         val host = normalizeRelayHost(hostOverride) ?: normalizeRelayHost(getRelayHost()) ?: return
+        val token = getRelayAuthToken()
+        if (token == null) {
+            onDiscoveryStatus("Register failed: relay token required")
+            return
+        }
         val ip = findLocalIpv4Address()
         val callbackBase = "http://$ip:8787"
         val name = android.os.Build.MODEL ?: "Android Phone"
@@ -294,6 +318,7 @@ class RelayManager(
                             requestMethod = "POST"
                             doOutput = true
                             setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                            setRequestProperty("Authorization", relayAuthorizationHeader(token)!!)
                             connectTimeout = 10000
                             readTimeout = 10000
                         }
@@ -339,6 +364,7 @@ class RelayManager(
 
     private suspend fun sendRelayPing() {
         val relayHost = normalizeRelayHost(getRelayHost()) ?: return
+        val token = getRelayAuthToken() ?: return
         val deviceId = getRelayDeviceId()
         val ip = findLocalIpv4Address()
         val callbackBase = "http://$ip:8787"
@@ -353,6 +379,7 @@ class RelayManager(
                         requestMethod = "POST"
                         doOutput = true
                         setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                        setRequestProperty("Authorization", relayAuthorizationHeader(token)!!)
                         connectTimeout = 10000
                         readTimeout = 10000
                     }
@@ -367,10 +394,14 @@ class RelayManager(
                         if (!deviceId.isNullOrBlank()) put("id", deviceId)
                     }.toString()
                 val t0 = System.currentTimeMillis()
-                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8))}
-                conn.responseCode
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val responseCode = conn.responseCode
                 conn.disconnect()
                 lastPingRtt = System.currentTimeMillis() - t0
+                responseCode
+            }
+            if (responseCode !in 200..299) {
+                throw IOException(if (responseCode == 401 || responseCode == 403) "Relay token rejected" else "Relay HTTP $responseCode")
             }
             cacheRelayHost(getNetworkFingerprint(), relayHost)
             lastPingErrorAt = 0

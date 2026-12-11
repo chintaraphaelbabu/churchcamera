@@ -215,6 +215,8 @@
   </div>
   <span class="cam-count" id="countLabel"></span>
   <span class="relay-addr" id="relayLabel"></span>
+  <input id="relayToken" type="password" autocomplete="off" placeholder="Relay token" aria-label="Relay auth token" style="max-width:180px;padding:5px 8px;background:transparent;color:var(--text);border:1px solid var(--border);border-radius:4px">
+  <button id="saveRelayToken" type="button">Save token</button>
 </div>
 
 <!-- Director PTT strip -->
@@ -239,9 +241,22 @@ const countLabel = document.getElementById('countLabel');
 const relayLabel = document.getElementById('relayLabel');
 const pttBtn     = document.getElementById('pttBtn');
 const pttStatus  = document.getElementById('pttStatus');
+const relayTokenInput = document.getElementById('relayToken');
+const relayToken = () => localStorage.getItem('relay-auth-token') || '';
+const authHeaders = (extra = {}) => ({ ...extra, Authorization: `Bearer ${relayToken()}` });
+const authFetch = (url, options = {}) => fetch(url, { ...options, headers: authHeaders(options.headers || {}) });
+relayTokenInput.value = relayToken();
+document.getElementById('saveRelayToken').onclick = () => {
+  localStorage.setItem('relay-auth-token', relayTokenInput.value.trim());
+  fetchData();
+};
 
 // ── Render ───────────────────────────────────────────────────────
 const STATE_LABEL = { PROGRAM: 'LIVE', PREVIEW: 'PREVIEW', IDLE: 'READY' };
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+}
 
 function fmtAge(ms) {
   if (ms == null) return '';
@@ -312,7 +327,7 @@ function render(data) {
     <div class="card-body">
       <div class="tally-dot"></div>
       <div class="card-info">
-        <div class="cam-name">${d.sourceName || '?'}${autoBadge}</div>
+        <div class="cam-name">${escapeHtml(d.sourceName || '?')}${autoBadge}</div>
         <div class="cam-state ${cls}">${stateLabel}</div>
         ${chips.length ? '<div class="cam-meta">' + chips.join('') + '</div>' : ''}
       </div>
@@ -323,10 +338,12 @@ function render(data) {
 }
 
 // ── Data fetching (SSE primary, 10s poll fallback) ────────────────
-function fetchData() { fetch('/api/diagnostics').then(r => r.json()).then(render).catch(() => {}); }
-const es = new EventSource('/events');
-es.addEventListener('state', e => { try { render(JSON.parse(e.data)); } catch (_) {} });
-es.onerror = () => {};
+function fetchData() {
+  authFetch('/api/diagnostics').then(r => {
+    if (r.status === 401) throw new Error('Enter a valid relay token');
+    return r.json();
+  }).then(render).catch(error => { connLabel.textContent = error.message || 'Relay unavailable'; });
+}
 setInterval(fetchData, 10000);
 fetchData();
 
@@ -362,9 +379,9 @@ async function startPtt() {
         pcm[i] = Math.max(-32768, Math.min(32767, float32[i] * 32768 * 1.5));
       const data = btoa(String.fromCharCode(...new Uint8Array(pcm.buffer)));
       sending = sending.then(() =>
-        fetch('/api/audio/broadcast', {
+        authFetch('/api/audio/broadcast', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ data }),
         })
       ).catch(() => {});
