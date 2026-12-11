@@ -14,6 +14,7 @@ const {
   getDeviceAgeMs,
   isDeviceFresh,
   buildDeviceRecord,
+  buildRegistrationHeartbeatPayload,
 } = require('../lib/pure');
 const { publishRelayService } = require('../lib/discovery');
 const { decideTally, sendTally } = require('../lib/tally');
@@ -38,6 +39,25 @@ test('sendTally delivers the public tally message over an in-process WebSocket',
   assert.deepEqual(await message, { type: 'tally', tallyState: 'PREVIEW', sourceName: 'Cam 1' });
   client.close();
   await new Promise((resolve) => server.close(resolve));
+});
+
+test('buildRegistrationHeartbeatPayload selects the shared device fields', () => {
+  const body = {
+    id: 'phone-1', name: 'Pixel 8', sourceName: 'OBS Cam',
+    url: 'http://phone.local/stream', batteryLevel: 73, rtt: 24,
+    ignored: 'extra',
+  };
+  assert.deepEqual(buildRegistrationHeartbeatPayload(body), {
+    id: 'phone-1', name: 'Pixel 8', sourceName: 'OBS Cam',
+    url: 'http://phone.local/stream', batteryLevel: 73, rtt: 24,
+  });
+});
+
+test('buildRegistrationHeartbeatPayload preserves missing fields as undefined', () => {
+  assert.deepEqual(buildRegistrationHeartbeatPayload(null), {
+    id: undefined, name: undefined, sourceName: undefined,
+    url: undefined, batteryLevel: undefined, rtt: undefined,
+  });
 });
 
 test('publishRelayService advertises the relay as a TCP DNS-SD service', () => {

@@ -32,6 +32,7 @@ class LocalBridgeServer(
     private val accessToken: String,
     private val onRemoteUpdate: (Map<String, String?>) -> Unit,
     private val onConnectionStatusChanged: (total: Int) -> Unit,
+    private val onServerError: (message: String?) -> Unit,
 ) {
     init {
         require(accessToken.isNotBlank()) { "Server access token must not be blank" }
@@ -110,9 +111,7 @@ class LocalBridgeServer(
                     }
                 } catch (error: Exception) {
                     Log.e(TAG, "server socket: ${error.message}")
-                    currentState.get()?.copy(errorMessage = error.message, statusMessage = "Server failed")?.let {
-                        currentState.set(it)
-                    }
+                    onServerError(error.message)
                 }
             }
     }

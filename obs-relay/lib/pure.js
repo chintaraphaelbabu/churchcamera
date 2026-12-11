@@ -122,6 +122,12 @@ function buildDeviceRecord(payload, previous, now, sourceNameFallback = DEFAULT_
   };
 }
 
+// Keep registration and heartbeat request handling on the same device shape.
+function buildRegistrationHeartbeatPayload(body) {
+  const { id, name, sourceName, url, batteryLevel, rtt } = body || {};
+  return { id, name, sourceName, url, batteryLevel, rtt };
+}
+
 module.exports = {
   DEFAULT_SOURCE_NAME,
   normalizeObsUrl,
@@ -133,4 +139,5 @@ module.exports = {
   getDeviceAgeMs,
   isDeviceFresh,
   buildDeviceRecord,
+  buildRegistrationHeartbeatPayload,
 };

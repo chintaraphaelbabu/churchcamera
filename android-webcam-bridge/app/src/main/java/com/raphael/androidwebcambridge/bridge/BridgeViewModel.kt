@@ -33,7 +33,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -79,7 +78,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
 
     private val relayManager =
         RelayManager(application, viewModelScope) { status ->
-            _state.update { it.copy(relayDiscoveryStatus = status) }
+            updateState { it.copy(relayDiscoveryStatus = status) }
         }.also { it.onTallyUpdate = { tally -> handleRelayTally(tally) } }
 
     private val sslContext: SSLContext? by lazy {
@@ -132,6 +131,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
             accessToken = accessToken,
             onRemoteUpdate = ::applyRemoteUpdate,
             onConnectionStatusChanged = ::updateClientCount,
+            onServerError = { message -> updateState { it.copy(errorMessage = message, statusMessage = "Server failed") } },
         )
 
     // ponytail: AudioRecord/AudioTrack inline, thin class if complexity grows
@@ -164,11 +164,11 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
         ) {
             audioRecorder?.release()
             audioRecorder = null
-            _state.update { it.copy(operatorSpeaking = false) }
+            updateState { it.copy(operatorSpeaking = false) }
             return
         }
         runCatching { audioTrack?.pause() } // ponytail: best-effort mute, never break PTT
-        _state.update { it.copy(operatorSpeaking = true) }
+        updateState { it.copy(operatorSpeaking = true) }
         pttJob =
             viewModelScope.launch(Dispatchers.IO) {
                 val buf = ByteArray(4096) // ~46ms at 44100Hz 16-bit mono
@@ -186,7 +186,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
         audioRecorder?.release()
         audioRecorder = null
         audioTrack?.play()
-        _state.update { it.copy(operatorSpeaking = false) }
+        updateState { it.copy(operatorSpeaking = false) }
     }
 
     private fun initAudioPlayback() {
@@ -313,12 +313,12 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
 
     fun setRelayHost(host: String) {
         relayManager.setRelayHost(host)
-        _state.update { it.copy(relayHost = host) }
+        updateState { it.copy(relayHost = host) }
     }
 
     fun setRelaySourceName(sourceName: String) {
         relayManager.setRelaySourceName(sourceName)
-        _state.update { it.copy(relaySourceName = sourceName) }
+        updateState { it.copy(relaySourceName = sourceName) }
     }
 
     fun refreshRelayRegistration() {
@@ -352,6 +352,13 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
+    private val stateUpdateLock = Any()
+
+    private inline fun updateState(transform: (BridgeState) -> BridgeState): BridgeState =
+        synchronized(stateUpdateLock) {
+            _state.updateAndGet(transform).also(server::updateState)
+        }
+
     private var lastStateUpdateAt = 0L
 
     fun onFrame(frame: ByteArray) {
@@ -365,20 +372,19 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
                     (app.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager)
                         ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
                 }.getOrDefault(-1)
-            _state.update {
+            updateState {
                 it.copy(
                     cameraReady = true,
                     lastFrameAt = now,
                     batteryLevel = battery,
                 )
             }
-            server.updateState(_state.value)
         }
     }
 
     internal fun onFacesDetected(result: FaceDetectionResult) {
         val faces = result.faces
-        _state.update { current ->
+        updateState { current ->
             val target =
                 if (current.settings.faceFollowEnabled && faces.isNotEmpty()) {
                     faces.find { it.id == current.settings.selectedFaceId } ?: faces.first()
@@ -412,16 +418,15 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
         ready: Boolean,
         message: String,
     ) {
-        _state.update { it.copy(cameraReady = ready, cameraStatus = message, statusMessage = message) }
-        server.updateState(_state.value)
+        updateState { it.copy(cameraReady = ready, cameraStatus = message, statusMessage = message) }
     }
 
     fun setLensDisplayName(name: String) {
-        _state.update { it.copy(lensDisplayName = name) }
+        updateState { it.copy(lensDisplayName = name) }
     }
 
     fun reportCameraError(message: String) {
-        _state.update {
+        updateState {
             it.copy(
                 cameraReady = false,
                 cameraStatus = message,
@@ -429,7 +434,6 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
                 statusMessage = "Camera startup failed",
             )
         }
-        server.updateState(_state.value)
     }
 
     fun setZoom(combined: Float) {
@@ -444,7 +448,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
     fun setCamera(cameraId: String) {
         val lens = _state.value.availableLenses.find { it.cameraId == cameraId }
         val lensName = lens?.shortDisplayName() ?: ""
-        _state.update {
+        updateState {
             it.copy(
                 lensDisplayName = lensName,
                 maxPhysicalZoom = lens?.maxPhysicalZoom ?: 3.0f,
@@ -453,7 +457,6 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
                 statusMessage = "Settings updated",
             )
         }
-        server.updateState(_state.value)
     }
 
     fun cycleCamera() {
@@ -466,7 +469,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun initLenses(lenses: List<LensInfo>) {
-        _state.update {
+        updateState {
             val defaultId =
                 lenses.firstOrNull { it.facing != CameraCharacteristics.LENS_FACING_FRONT }?.cameraId
                     ?: lenses.firstOrNull()?.cameraId
@@ -499,7 +502,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun setActiveRail(rail: BridgeState.RailType?) {
-        _state.update { it.copy(activeRail = rail) }
+        updateState { it.copy(activeRail = rail) }
     }
 
     fun setShutterSpeed(valueMs: Int) = updateSettings { it.copy(shutterSpeedMs = valueMs) }
@@ -521,35 +524,33 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
     fun applyRemoteUpdate(query: Map<String, String?>) {
         query["relayHost"]?.let { rh -> if (rh.isNotBlank()) setRelayHost(rh) }
         query["relaySourceName"]?.let { rn -> if (rn.isNotBlank()) setRelaySourceName(rn) }
-        val newState =
-            _state.updateAndGet { current ->
-                val nextSettings = BridgeSettings.fromQuery(query, current.settings)
-                val tallyStr = query["tallyState"]
-                val tally =
-                    try {
-                        if (tallyStr == null) current.tallyState else TallyState.valueOf(tallyStr)
-                    } catch (_: Exception) {
-                        current.tallyState
-                    }
+        updateState { current ->
+            val nextSettings = BridgeSettings.fromQuery(query, current.settings)
+            val tallyStr = query["tallyState"]
+            val tally =
+                try {
+                    if (tallyStr == null) current.tallyState else TallyState.valueOf(tallyStr)
+                } catch (_: Exception) {
+                    current.tallyState
+                }
 
-                val needsRebind =
-                    nextSettings.selectedCameraId != current.settings.selectedCameraId ||
-                        nextSettings.resolutionPreset != current.settings.resolutionPreset ||
-                        nextSettings.frameRate != current.settings.frameRate ||
-                        (nextSettings.whiteBalanceKelvin == 0) != (current.settings.whiteBalanceKelvin == 0)
+            val needsRebind =
+                nextSettings.selectedCameraId != current.settings.selectedCameraId ||
+                    nextSettings.resolutionPreset != current.settings.resolutionPreset ||
+                    nextSettings.frameRate != current.settings.frameRate ||
+                    (nextSettings.whiteBalanceKelvin == 0) != (current.settings.whiteBalanceKelvin == 0)
 
-                current.copy(
-                    settings = nextSettings,
-                    tallyState = tally,
-                    cameraRebindToken = if (needsRebind) current.cameraRebindToken + 1 else current.cameraRebindToken,
-                    statusMessage = computeStatus(tally, current.connectedClients),
-                )
-            }
-        server.updateState(newState)
+            current.copy(
+                settings = nextSettings,
+                tallyState = tally,
+                cameraRebindToken = if (needsRebind) current.cameraRebindToken + 1 else current.cameraRebindToken,
+                statusMessage = computeStatus(tally, current.connectedClients),
+            )
+        }
     }
 
     private fun updateClientCount(total: Int) {
-        _state.update { current ->
+        updateState { current ->
             current.copy(
                 connectedClients = total,
                 streaming = total > 0,
@@ -580,15 +581,13 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
         rebind: Boolean = false,
         transform: (BridgeSettings) -> BridgeSettings,
     ) {
-        val newState =
-            _state.updateAndGet { current ->
-                current.copy(
-                    settings = transform(current.settings),
-                    cameraRebindToken = if (rebind) current.cameraRebindToken + 1 else current.cameraRebindToken,
-                    statusMessage = "Settings updated",
-                )
-            }
-        server.updateState(newState)
+        updateState { current ->
+            current.copy(
+                settings = transform(current.settings),
+                cameraRebindToken = if (rebind) current.cameraRebindToken + 1 else current.cameraRebindToken,
+                statusMessage = "Settings updated",
+            )
+        }
     }
 
     private fun startServer() {
@@ -598,7 +597,7 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
             server.start()
             val proto = if (sslContext != null) "https" else "http"
             val dashboardPort = if (sslContext != null) 8788 else 8787
-            _state.update {
+            updateState {
                 it.copy(
                     serverRunning = true,
                     statusMessage = "Server started",
@@ -607,12 +606,11 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
                     streamUrl = withAccessToken("$proto://$ip:$dashboardPort/stream.mjpg", accessToken),
                 )
             }
-            server.updateState(_state.value)
             val existingHost = prefs.getString("relay_host", null)
             relayManager.startDiscovery()
             if (existingHost.isNullOrBlank()) {
                 if (!relayManager.trySsidCache()) {
-                    _state.update { it.copy(relayDiscoveryStatus = "Searching for relay...") }
+                    updateState { it.copy(relayDiscoveryStatus = "Searching for relay...") }
                 }
             } else {
                 relayManager.registerWithRelay()
