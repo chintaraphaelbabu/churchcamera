@@ -432,4 +432,90 @@ class BridgeSettingsTest {
         assertEquals(3840, ResolutionPreset.P4K.width)
         assertEquals(2160, ResolutionPreset.P4K.height)
     }
+
+    @Test
+    fun outOfRangeAndNonFiniteValuesKeepTheCurrentState() {
+        val base = baseSettings()
+        val updated =
+            BridgeSettings.fromQuery(
+                mapOf(
+                    "physicalZoomRatio" to "Infinity",
+                    "zoomRatio" to "0.5",
+                    "panX" to "NaN",
+                    "panY" to "2",
+                    "exposureCompensation" to "99",
+                    "iso" to "50",
+                    "shutterSpeedMs" to "999",
+                    "whiteBalanceKelvin" to "1000",
+                    "focusDistanceDiopters" to "-1",
+                    "frameRate" to "25",
+                    "jpegQuality" to "101",
+                    "bitrateMbps" to "0",
+                    "focusVelocity" to "-0.1",
+                    "zoomVelocity" to "2",
+                ),
+                base,
+            )
+
+        assertEquals(base.physicalZoomRatio, updated.physicalZoomRatio, 0f)
+        assertEquals(base.zoomRatio, updated.zoomRatio, 0f)
+        assertEquals(base.panX, updated.panX, 0f)
+        assertEquals(base.panY, updated.panY, 0f)
+        assertEquals(base.exposureCompensation, updated.exposureCompensation)
+        assertEquals(base.iso, updated.iso)
+        assertEquals(base.shutterSpeedMs, updated.shutterSpeedMs)
+        assertEquals(base.whiteBalanceKelvin, updated.whiteBalanceKelvin)
+        assertEquals(base.focusDistanceDiopters, updated.focusDistanceDiopters, 0f)
+        assertEquals(base.frameRate, updated.frameRate)
+        assertEquals(base.jpegQuality, updated.jpegQuality)
+        assertEquals(base.bitrateMbps, updated.bitrateMbps)
+        assertEquals(base.focusVelocity, updated.focusVelocity, 0f)
+        assertEquals(base.zoomVelocity, updated.zoomVelocity, 0f)
+    }
+
+    @Test
+    fun validBoundarySettingsAreAccepted() {
+        val updated =
+            BridgeSettings.fromQuery(
+                mapOf(
+                    "physicalZoomRatio" to "10",
+                    "zoomRatio" to "1",
+                    "panX" to "-1",
+                    "panY" to "1",
+                    "exposureCompensation" to "6",
+                    "iso" to "6400",
+                    "shutterSpeedMs" to "500",
+                    "whiteBalanceKelvin" to "10000",
+                    "focusDistanceDiopters" to "100",
+                    "frameRate" to "60",
+                    "jpegQuality" to "100",
+                    "bitrateMbps" to "100",
+                    "focusVelocity" to "1",
+                    "zoomVelocity" to "0",
+                ),
+                BridgeSettings(),
+            )
+
+        assertEquals(10f, updated.physicalZoomRatio, 0f)
+        assertEquals(1f, updated.zoomRatio, 0f)
+        assertEquals(-1f, updated.panX, 0f)
+        assertEquals(1f, updated.panY, 0f)
+        assertEquals(6, updated.exposureCompensation)
+        assertEquals(6400, updated.iso)
+        assertEquals(500, updated.shutterSpeedMs)
+        assertEquals(10000, updated.whiteBalanceKelvin)
+        assertEquals(100f, updated.focusDistanceDiopters, 0f)
+        assertEquals(60, updated.frameRate)
+        assertEquals(100, updated.jpegQuality)
+        assertEquals(100, updated.bitrateMbps)
+        assertEquals(1f, updated.focusVelocity, 0f)
+        assertEquals(0f, updated.zoomVelocity, 0f)
+    }
+
+    @Test
+    fun negativeSelectedFaceIdKeepsTheCurrentSelection() {
+        val base = baseSettings()
+        val updated = BridgeSettings.fromQuery(mapOf("selectedFaceId" to "-2"), base)
+        assertEquals(base.selectedFaceId, updated.selectedFaceId)
+    }
 }
