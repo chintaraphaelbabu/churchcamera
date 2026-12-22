@@ -29,7 +29,7 @@ import javax.net.ssl.SSLContext
 
 internal object LocalBridgeRequestLimits {
     const val READ_TIMEOUT_MS = 5_000
-    const val MAX_REQUEST_LINE_BYTES = 8 * 1024
+    const val MAX_REQUEST_LINE_BYTES = 32 * 1024 + 32
     const val MAX_REQUEST_TARGET_BYTES = 32 * 1024
     const val MAX_HEADER_LINE_BYTES = 8 * 1024
     const val MAX_HEADER_BYTES = 16 * 1024
