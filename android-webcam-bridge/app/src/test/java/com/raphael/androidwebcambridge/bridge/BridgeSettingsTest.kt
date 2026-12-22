@@ -361,7 +361,7 @@ class BridgeSettingsTest {
                     "faceFollowStrength" to "0.8",
                     "selectedFaceId" to "3",
                     "focusAuto" to "false",
-                    "frameRate" to "25",
+                    "frameRate" to "100",
                     "resolutionPreset" to "P1440",
                     "screenDimEnabled" to "1",
                 ),

@@ -111,6 +111,11 @@ data class BridgeSettings(
                 return value.takeIf { it.isFinite() && it in range } ?: fallback
             }
 
+            fun clampedFloat(name: String, fallback: Float, range: ClosedFloatingPointRange<Float>): Float {
+                val value = query[name]?.let { raw -> runCatching { raw.toFloat() }.getOrNull() }
+                return if (value != null && value.isFinite()) value.coerceIn(range.start, range.endInclusive) else fallback
+            }
+
             val sampledOrConfiguredWhiteBalance =
                 sampledWhiteBalance ?: boundedInt("whiteBalanceKelvin", current.whiteBalanceKelvin, 0..10_000)
 
@@ -121,8 +126,8 @@ data class BridgeSettings(
                 panX = boundedFloat("panX", current.panX, -1f..1f),
                 panY = boundedFloat("panY", current.panY, -1f..1f),
                 faceFollowEnabled = query["faceFollowEnabled"]?.let { it == "true" || it == "1" } ?: current.faceFollowEnabled,
-                faceFollowStrength = boundedFloat("faceFollowStrength", current.faceFollowStrength, 0.1f..1f),
-                selectedFaceId = query["selectedFaceId"]?.toIntOrNull()?.takeIf { it >= 0 } ?: current.selectedFaceId,
+                faceFollowStrength = clampedFloat("faceFollowStrength", current.faceFollowStrength, 0.1f..1f),
+                selectedFaceId = query["selectedFaceId"]?.toIntOrNull()?.let { if (it == -1) null else it.takeIf { id -> id >= 0 } ?: current.selectedFaceId } ?: current.selectedFaceId,
                 exposureCompensation = boundedInt("exposureCompensation", current.exposureCompensation, -6..6),
                 iso = boundedInt("iso", current.iso, 0..6_400).let { if (it == 0 || it >= 100) it else current.iso },
                 shutterSpeedMs = boundedInt("shutterSpeedMs", current.shutterSpeedMs, 0..500),
@@ -132,9 +137,7 @@ data class BridgeSettings(
                 focusDistanceDiopters = boundedFloat("focusDistanceDiopters", current.focusDistanceDiopters, 0f..100f),
                 focusAuto =
                     query["focusAuto"]?.let { it.lowercase() == "true" || it == "1" } ?: current.focusAuto,
-                frameRate = boundedInt("frameRate", current.frameRate, 24..60).let {
-                    it.takeIf { frameRate -> frameRate == 24 || frameRate == 30 || frameRate == 60 } ?: current.frameRate
-                },
+                frameRate = boundedInt("frameRate", current.frameRate, 24..60),
                 resolutionPreset = read("resolutionPreset", ResolutionPreset::valueOf, current.resolutionPreset),
                 jpegQuality = boundedInt("jpegQuality", current.jpegQuality, 1..100),
                 bitrateMbps = boundedInt("bitrateMbps", current.bitrateMbps, 1..100),
