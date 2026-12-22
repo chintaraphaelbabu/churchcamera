@@ -116,6 +116,16 @@ data class BridgeSettings(
                 return if (value != null && value.isFinite()) value.coerceIn(range.start, range.endInclusive) else fallback
             }
 
+            fun selectedFaceId(): Int? {
+                val raw = query["selectedFaceId"] ?: return current.selectedFaceId
+                val faceId = raw.toIntOrNull() ?: return current.selectedFaceId
+                return when {
+                    faceId == -1 -> null
+                    faceId >= 0 -> faceId
+                    else -> current.selectedFaceId
+                }
+            }
+
             val sampledOrConfiguredWhiteBalance =
                 sampledWhiteBalance ?: boundedInt("whiteBalanceKelvin", current.whiteBalanceKelvin, 0..10_000)
 
@@ -127,18 +137,7 @@ data class BridgeSettings(
                 panY = boundedFloat("panY", current.panY, -1f..1f),
                 faceFollowEnabled = query["faceFollowEnabled"]?.let { it == "true" || it == "1" } ?: current.faceFollowEnabled,
                 faceFollowStrength = clampedFloat("faceFollowStrength", current.faceFollowStrength, 0.1f..1f),
-                selectedFaceId =
-                    when (val rawSelectedFaceId = query["selectedFaceId"]) {
-                        null -> current.selectedFaceId
-                        else ->
-                            rawSelectedFaceId.toIntOrNull()?.let { faceId ->
-                                when {
-                                    faceId == -1 -> null
-                                    faceId >= 0 -> faceId
-                                    else -> current.selectedFaceId
-                                }
-                            } ?: current.selectedFaceId
-                    },
+                selectedFaceId = selectedFaceId(),
                 exposureCompensation = boundedInt("exposureCompensation", current.exposureCompensation, -6..6),
                 iso = boundedInt("iso", current.iso, 0..6_400).let { if (it == 0 || it >= 100) it else current.iso },
                 shutterSpeedMs = boundedInt("shutterSpeedMs", current.shutterSpeedMs, 0..500),
