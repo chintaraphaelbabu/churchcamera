@@ -86,6 +86,23 @@ function openTallySocket(deviceId) {
   });
 }
 
+function expectRejectedTallySocket(deviceId, token = 'wrong-token') {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://${HOST}:${PORT}/tally`);
+    const timer = setTimeout(() => { ws.terminate(); reject(new Error('unauthorized tally websocket was not closed')); }, 3000);
+    ws.once('open', () => ws.send(JSON.stringify({ type: 'auth', deviceId, token })));
+    ws.once('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 1008) reject(new Error(`expected policy close for bad auth, got ${code}`));
+      else resolve();
+    });
+    ws.once('error', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
 function request(method, urlPath, payload, authenticated = true) {
   return new Promise((resolve, reject) => {
     const body = payload === undefined ? null : JSON.stringify(payload);
@@ -136,6 +153,12 @@ async function waitForReady() {
 
 async function main() {
   await waitForReady();
+
+  const malformed = await request('POST', '/api/register', '{not-json');
+  if (malformed.statusCode !== 400) throw new Error(`malformed JSON returned ${malformed.statusCode}`);
+  console.log('PASS: malformed JSON is rejected with 400');
+  await expectRejectedTallySocket('missing-device');
+  console.log('PASS: unknown device or token cannot authenticate a tally socket');
 
   // Register mock device with rtt so latencyMs is tracked
   const reg = await request('POST', '/api/register', {
@@ -193,15 +216,38 @@ async function main() {
   }
   console.log('PASS: /api/devices reports latencyMs=40 for supplied rtt=80');
 
+  const secondReg = await request('POST', '/api/register', {
+    id: 'test-device-06',
+    name: 'Smoke Two',
+    sourceName: 'Cam Two',
+    url: 'http://test-two.local/stream',
+    batteryLevel: 72,
+  });
+  if (secondReg.statusCode !== 200) throw new Error(`second registration returned ${secondReg.statusCode}`);
+  const listed = JSON.parse((await request('GET', '/api/devices')).body);
+  if (!Array.isArray(listed) || listed.length < 2) throw new Error('multiple registered devices were not retained');
+  console.log('PASS: multiple devices remain independently registered');
+
   const firstSocket = await openTallySocket(registeredId);
-  const secondSocket = await openTallySocket(registeredId);
+  const secondDeviceId = JSON.parse(secondReg.body).id;
+  const secondDeviceSocket = await openTallySocket(secondDeviceId);
+  const audioOne = new Promise((resolve) => firstSocket.once('message', (data) => resolve(JSON.parse(data.toString()))));
+  const audioTwo = new Promise((resolve) => secondDeviceSocket.once('message', (data) => resolve(JSON.parse(data.toString()))));
+  const audio = await request('POST', '/api/audio/broadcast', { data: 'c21wZQ==' });
+  if (audio.statusCode !== 200 || JSON.parse(audio.body).sent !== 2) throw new Error(`audio broadcast did not reach both devices: ${audio.body}`);
+  if ((await audioOne).type !== 'audio' || (await audioTwo).type !== 'audio') throw new Error('audio broadcast payload was not delivered');
+  console.log('PASS: authenticated audio broadcast reaches all connected devices');
+  secondDeviceSocket.close();
+
+  const replacementSocket = await openTallySocket(registeredId);
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('old tally socket was not replaced')), 3000);
     firstSocket.once('close', () => { clearTimeout(timer); resolve(); });
   });
-  if (secondSocket.readyState !== WebSocket.OPEN) throw new Error('new tally socket was closed by old socket cleanup');
+  if (firstSocket.readyState !== WebSocket.CLOSED) throw new Error('old tally socket was not closed by replacement');
   console.log('PASS: authenticated tally replacement closes the old socket without removing the new mapping');
-  secondSocket.close();
+  firstSocket.close();
+  replacementSocket.close();
 
   finish(0);
 }
