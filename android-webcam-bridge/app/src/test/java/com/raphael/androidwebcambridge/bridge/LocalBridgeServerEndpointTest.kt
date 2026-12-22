@@ -1,10 +1,10 @@
 package com.raphael.androidwebcambridge.bridge
 
+import org.junit.Assert.assertTrue
+import org.junit.Test
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 class LocalBridgeServerEndpointTest {
     @Test
@@ -65,7 +65,10 @@ class LocalBridgeServerEndpointTest {
         if (!started) throw AssertionError("local bridge server did not start")
     }
 
-    private fun httpRequest(port: Int, target: String): String {
+    private fun httpRequest(
+        port: Int,
+        target: String,
+    ): String {
         Socket("127.0.0.1", port).use { socket ->
             socket.soTimeout = 2_000
             socket.getOutputStream().use { output ->

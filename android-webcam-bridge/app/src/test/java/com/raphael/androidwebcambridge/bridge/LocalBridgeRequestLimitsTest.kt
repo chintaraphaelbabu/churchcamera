@@ -1,11 +1,11 @@
 package com.raphael.androidwebcambridge.bridge
 
-import java.io.ByteArrayInputStream
-import java.nio.charset.StandardCharsets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.nio.charset.StandardCharsets
 
 class LocalBridgeRequestLimitsTest {
     @Test
