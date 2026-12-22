@@ -15,6 +15,7 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.io.InputStream
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
@@ -40,6 +41,13 @@ class LocalBridgeServer(
 
     companion object {
         private const val TAG = "LocalBridge"
+        private const val READ_TIMEOUT_MS = 5_000
+        private const val MAX_REQUEST_LINE_BYTES = 8 * 1024
+        private const val MAX_REQUEST_TARGET_BYTES = 32 * 1024
+        private const val MAX_HEADER_LINE_BYTES = 8 * 1024
+        private const val MAX_HEADER_BYTES = 16 * 1024
+        private const val MAX_HEADER_COUNT = 64
+        private const val MAX_AUDIO_BYTES = 16 * 1024
     }
 
     // ponytail: self-signed cert factory, user clicks through one-time browser warning
@@ -137,18 +145,37 @@ class LocalBridgeServer(
     private suspend fun handleClient(socket: Socket) {
         try {
             socket.use { client ->
-                val reader = BufferedReader(InputStreamReader(BufferedInputStream(client.getInputStream()), StandardCharsets.UTF_8))
-                val requestLine = reader.readLine() ?: return
+                client.soTimeout = READ_TIMEOUT_MS
+                val input = BufferedInputStream(client.getInputStream())
+                val output = BufferedOutputStream(client.getOutputStream())
+                val requestLine = readBoundedLine(input, MAX_REQUEST_LINE_BYTES)
+                if (requestLine == null) return
+                if (requestLine.length > MAX_REQUEST_LINE_BYTES) {
+                    writeText(output, "Bad request", "text/plain; charset=utf-8", code = 400)
+                    return@use
+                }
                 val requestParts = requestLine.split(Regex("\\s+"))
-                if (requestParts.size < 2) return
+                if (requestParts.size < 2 || requestParts[1].toByteArray(StandardCharsets.UTF_8).size > MAX_REQUEST_TARGET_BYTES) {
+                    writeText(output, "Bad request", "text/plain; charset=utf-8", code = 400)
+                    return@use
+                }
 
                 val pathWithQuery = requestParts[1]
                 val uri = pathWithQuery.substringBefore("?")
                 val query = parseQuery(pathWithQuery.substringAfter("?", ""))
-                val output = BufferedOutputStream(client.getOutputStream())
-
+                var headerBytes = 0
+                var headerCount = 0
                 while (true) {
-                    val headerLine = reader.readLine() ?: break
+                    val headerLine = readBoundedLine(input, MAX_HEADER_LINE_BYTES)
+                    if (headerLine == null || headerLine.length > MAX_HEADER_LINE_BYTES) {
+                        writeText(output, "Bad request", "text/plain; charset=utf-8", code = 400)
+                        return@use
+                    }
+                    headerBytes += headerLine.toByteArray(StandardCharsets.UTF_8).size + 2
+                    if (headerBytes > MAX_HEADER_BYTES || ++headerCount > MAX_HEADER_COUNT) {
+                        writeText(output, "Bad request", "text/plain; charset=utf-8", code = 400)
+                        return@use
+                    }
                     if (headerLine.isBlank()) break
                 }
 
@@ -184,8 +211,10 @@ class LocalBridgeServer(
                     uri == "/api/audio/in" -> {
                         query["d"]?.let { raw ->
                             try {
-                                val data = Base64.decode(raw, Base64.DEFAULT)
-                                phoneAudioCallback?.invoke(data)
+                                if (raw.length <= MAX_AUDIO_BYTES * 2) {
+                                    val data = Base64.decode(raw, Base64.DEFAULT)
+                                    if (data.size <= MAX_AUDIO_BYTES) phoneAudioCallback?.invoke(data)
+                                }
                             } catch (e: Exception) {
                                 Log.w(TAG, "audio/in: ${e.message}")
                             }
@@ -275,6 +304,7 @@ class LocalBridgeServer(
                 200 -> "OK"
                 401 -> "Unauthorized"
                 404 -> "Not Found"
+                400 -> "Bad Request"
                 else -> "Error"
             }
         val header =
@@ -300,7 +330,7 @@ class LocalBridgeServer(
     }
 
     private fun parseQuery(query: String): Map<String, String?> {
-        if (query.isBlank()) return emptyMap()
+        if (query.isBlank() || query.toByteArray(StandardCharsets.UTF_8).size > MAX_REQUEST_TARGET_BYTES) return emptyMap()
         return query.split("&")
             .mapNotNull { part ->
                 val index = part.indexOf('=')
@@ -310,6 +340,24 @@ class LocalBridgeServer(
                 key to value
             }
             .toMap()
+    }
+
+    /** Reads a CRLF/LF terminated line without allowing BufferedReader to grow without bound. */
+    private fun readBoundedLine(input: InputStream, maxBytes: Int): String? {
+        val bytes = java.io.ByteArrayOutputStream(minOf(maxBytes, 256))
+        var sawAny = false
+        while (true) {
+            val value = input.read()
+            if (value < 0) return if (sawAny) String(bytes.toByteArray(), StandardCharsets.UTF_8) else null
+            sawAny = true
+            if (value == '\n'.code) break
+            if (bytes.size() >= maxBytes) {
+                // Stop immediately on an oversized line; caller rejects it without draining attacker data.
+                return " ".repeat(maxBytes + 1)
+            }
+            if (value != '\r'.code) bytes.write(value)
+        }
+        return String(bytes.toByteArray(), StandardCharsets.UTF_8)
     }
 
     private suspend fun handleWebSocketStream(
