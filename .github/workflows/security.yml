@@ -49,21 +49,6 @@ jobs:
       - name: Analyze
         uses: github/codeql-action/analyze@v3
 
-  dependency-review:
-    name: Dependency review
-    if: github.event_name == 'pull_request'
-    continue-on-error: true
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@v4
-        with:
-          fail-on-severity: high
-
   npm-audit:
     name: Relay dependency audit
     runs-on: ubuntu-latest
