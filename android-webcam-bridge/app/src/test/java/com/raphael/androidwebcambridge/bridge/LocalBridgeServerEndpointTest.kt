@@ -1,0 +1,79 @@
+package com.raphael.androidwebcambridge.bridge
+
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.charset.StandardCharsets
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LocalBridgeServerEndpointTest {
+    @Test
+    fun protectedRoutesRejectMalformedAndOversizedRequests() {
+        val port = ServerSocket(0).use { it.localPort }
+        var serverError: String? = null
+        val server =
+            LocalBridgeServer(
+                port = port,
+                securePort = port + 1,
+                accessToken = "endpoint-secret",
+                onRemoteUpdate = {},
+                onConnectionStatusChanged = {},
+                onServerError = { error -> serverError = error },
+            )
+
+        server.start()
+        try {
+            awaitServer(port)
+            assertTrue("local bridge reported an error: $serverError", serverError == null)
+
+            assertTrue(httpRequest(port, "/api/state").contains("HTTP/1.1 401 Unauthorized"))
+            assertTrue(httpRequest(port, "/api/state?token=endpoint-secret").contains("HTTP/1.1 200 OK"))
+            assertTrue(
+                httpRequest(port, "/api/settings?token=endpoint-secret&bad=%zz")
+                    .contains("HTTP/1.1 400 Bad Request"),
+            )
+            assertTrue(
+                httpRequest(port, "/api/audio/in?token=endpoint-secret&d=not-base64")
+                    .contains("HTTP/1.1 400 Bad Request"),
+            )
+            assertTrue(
+                httpRequest(
+                    port,
+                    "/api/audio/in?token=endpoint-secret&d=${"A".repeat(LocalBridgeRequestLimits.MAX_AUDIO_BASE64_LENGTH + 1)}",
+                ).contains("HTTP/1.1 413 Payload Too Large"),
+            )
+            assertTrue(
+                httpRequest(port, "/${"x".repeat(LocalBridgeRequestLimits.MAX_REQUEST_TARGET_BYTES)}")
+                    .contains("HTTP/1.1 400 Bad Request"),
+            )
+        } finally {
+            server.stop()
+        }
+    }
+
+    private fun awaitServer(port: Int) {
+        repeat(40) {
+            try {
+                Socket("127.0.0.1", port).use { return }
+            } catch (_: Exception) {
+                Thread.sleep(25)
+            }
+        }
+        throw AssertionError("local bridge server did not start")
+    }
+
+    private fun httpRequest(port: Int, target: String): String {
+        Socket("127.0.0.1", port).use { socket ->
+            socket.soTimeout = 2_000
+            socket.getOutputStream().use { output ->
+                output.write(
+                    "GET $target HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".toByteArray(
+                        StandardCharsets.UTF_8,
+                    ),
+                )
+                output.flush()
+            }
+            return String(socket.getInputStream().readBytes(), StandardCharsets.UTF_8)
+        }
+    }
+}
