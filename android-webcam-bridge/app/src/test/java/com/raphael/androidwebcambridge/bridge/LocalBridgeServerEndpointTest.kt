@@ -52,14 +52,17 @@ class LocalBridgeServerEndpointTest {
     }
 
     private fun awaitServer(port: Int) {
+        var started = false
         repeat(40) {
+            if (started) return@repeat
             try {
-                Socket("127.0.0.1", port).use { return }
+                Socket("127.0.0.1", port).use { }
+                started = true
             } catch (_: Exception) {
                 Thread.sleep(25)
             }
         }
-        throw AssertionError("local bridge server did not start")
+        if (!started) throw AssertionError("local bridge server did not start")
     }
 
     private fun httpRequest(port: Int, target: String): String {
