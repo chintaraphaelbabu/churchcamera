@@ -41,7 +41,7 @@ Open the relay admin page in a browser:
 http://localhost:3000
 ```
 
-If a TLS certificate exists at `TLS_PFX` (default `certs/relay.p12`), the same admin UI and relay WebSocket are also served on HTTPS port `3443`.
+If both `TLS_PFX` (default `certs/relay.p12`) and `TLS_PASSWORD` are configured, the admin UI and relay WebSocket are also served on HTTPS port `3443`. TLS files are generated per installation and are intentionally not stored in this repository.
 
 On first use, enter the `RELAY_AUTH_TOKEN` in the **Relay token** field. It is kept in this browser's local storage and sent as an `Authorization: Bearer` header; it is never included in URLs. The page uses authenticated polling for diagnostics, so it also works in browsers that cannot add headers to `EventSource`.
 
@@ -79,7 +79,7 @@ Source names are matched automatically by URL hostname. A new phone registers wi
 ## Development
 
 ```bash
-npm install
+npm ci
 npm test     # unit tests (node --test) + smoke test
 npm run lint
 ```
@@ -92,7 +92,7 @@ npm run lint
 - `ADMIN_PORT` - admin UI + WebSocket port, default `3000`
 - `HTTPS_PORT` - secure admin/WebSocket port, default `3443`
 - `TLS_PFX` - PKCS12 certificate path, default `certs/relay.p12`
-- `TLS_PASSWORD` - PKCS12 password, default `changeit`
+- `TLS_PASSWORD` - PKCS12 password. Required when `TLS_PFX` is present; there is no built-in password
 - `RELAY_HOST` - laptop LAN IP advertised to phones, useful when multiple adapters exist
 - `POLL_ON_START` - set to `false` to skip the first tally scan
 - `DEVICE_STALE_MS` - stale threshold, default `10000`
@@ -102,7 +102,7 @@ npm run lint
 
 ## Security
 
-The relay API, diagnostics/event stream, audio broadcast, and `/tally` identity assertions are authenticated. Device registration validates bounded IDs/strings, HTTP(S) callback URLs, battery values, and RTT. The legacy `/api/stream/:id` server-side proxy has been removed because direct authenticated phone MJPEG is the documented stream path and proxying registered URLs creates an SSRF boundary. OBS must use the phone's direct `/stream.mjpg?token=...` URL.
+The relay API, diagnostics/event stream, audio broadcast, and `/tally` identity assertions are authenticated. Device registration and deletion validate bounded IDs/strings, HTTP(S) callback URLs, battery values, and RTT. Request bodies, audio payloads, WebSocket payloads, HTTP connections, and tally connections have explicit limits. Relay logs avoid device names, source names, and callback URLs. TLS is optional for development and required for a secure LAN deployment. The legacy `/api/stream/:id` server-side proxy has been removed because direct authenticated phone MJPEG is the documented stream path and proxying registered URLs creates an SSRF boundary. OBS must use the phone's direct `/stream.mjpg?token=...` URL. Bearer tokens still grant broad relay administration, and the self-signed certificate workflow does not provide certificate pinning.
 
 ## Files you may care about
 
