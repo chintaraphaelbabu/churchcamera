@@ -103,9 +103,8 @@ function expectRejectedTallySocket(deviceId, token = 'wrong-token') {
   });
 }
 
-function request(method, urlPath, payload, authenticated = true) {
+function requestRaw(method, urlPath, body, authenticated = true) {
   return new Promise((resolve, reject) => {
-    const body = payload === undefined ? null : JSON.stringify(payload);
     const headers = body === null
       ? {}
       : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) };
@@ -121,6 +120,11 @@ function request(method, urlPath, payload, authenticated = true) {
     if (body !== null) req.write(body);
     req.end();
   });
+}
+
+function request(method, urlPath, payload, authenticated = true) {
+  const body = payload === undefined ? null : JSON.stringify(payload);
+  return requestRaw(method, urlPath, body, authenticated);
 }
 
 async function waitForReady() {
@@ -154,7 +158,7 @@ async function waitForReady() {
 async function main() {
   await waitForReady();
 
-  const malformed = await request('POST', '/api/register', '{not-json');
+  const malformed = await requestRaw('POST', '/api/register', '{not-json');
   if (malformed.statusCode !== 400) throw new Error(`malformed JSON returned ${malformed.statusCode}`);
   console.log('PASS: malformed JSON is rejected with 400');
   await expectRejectedTallySocket('missing-device');
