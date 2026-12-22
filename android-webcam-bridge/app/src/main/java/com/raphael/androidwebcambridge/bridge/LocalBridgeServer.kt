@@ -1,6 +1,5 @@
 package com.raphael.androidwebcambridge.bridge
 
-import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -285,7 +284,7 @@ class LocalBridgeServer(
                             return@use
                         }
                         val data = try {
-                            Base64.decode(raw, Base64.DEFAULT)
+                            java.util.Base64.getDecoder().decode(raw)
                         } catch (_: IllegalArgumentException) {
                             writeText(output, "Invalid audio data", "text/plain; charset=utf-8", code = 400)
                             return@use

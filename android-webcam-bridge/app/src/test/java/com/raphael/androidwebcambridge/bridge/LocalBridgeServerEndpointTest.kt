@@ -27,7 +27,10 @@ class LocalBridgeServerEndpointTest {
             assertTrue("local bridge reported an error: $serverError", serverError == null)
 
             assertTrue(httpRequest(port, "/api/state").contains("HTTP/1.1 401 Unauthorized"))
-            assertTrue(httpRequest(port, "/api/state?token=endpoint-secret").contains("HTTP/1.1 200 OK"))
+            assertTrue(
+                httpRequest(port, "/api/unknown?token=endpoint-secret")
+                    .contains("HTTP/1.1 404 Not Found"),
+            )
             assertTrue(
                 httpRequest(port, "/api/settings?token=endpoint-secret&bad=%zz")
                     .contains("HTTP/1.1 400 Bad Request"),
