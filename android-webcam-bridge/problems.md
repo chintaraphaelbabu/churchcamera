@@ -29,9 +29,11 @@ This document tracks current known issues, hardware limitations, and behavior qu
 ## 6. Manual Exposure Fallback
 - **Forced values**: Turning AE off with only ISO or only shutter set forces the other value to a hardcoded fallback (ISO 400 / 20 ms).
 
-## 7. No Authentication
-- **Relay and phones are open on the LAN**: The relay admin UI, relay WebSocket, and director microphone listen on all interfaces with no authentication. The phone HTTP APIs have no authentication either. Anyone on the LAN can view, control, stream from, or speak through the devices.
+## 7. Authentication and LAN trust boundary
+- **Shared-token model**: Relay APIs and the tally WebSocket require the configured relay token unless explicit insecure development mode is enabled. Phone dashboard, control, stream, and audio routes require the per-install phone token.
+- **Broad access once a token is obtained**: There are no user accounts or roles. Anyone who obtains a tokenized phone URL can view and control that phone. Anyone who obtains the relay bearer token can administer the relay. Treat the LAN and all tokenized URLs as trusted boundaries.
+- **TLS trust**: TLS is optional. The phone creates a self-signed certificate in AndroidKeyStore and does not provide certificate pinning. The relay requires operator-managed TLS material when HTTPS is enabled.
 
 ## 8. Discovery Limitations
-- **No real mDNS/DNS-SD**: The relay sends a non-standard plaintext packet to `224.0.0.251:5353`, but the phone has no real mDNS resolver. Discovery relies on UDP broadcast on port 9999 plus the SSID → relay-host cache.
+- **Network-dependent discovery**: The relay advertises DNS-SD `_churchcam._tcp` and also sends UDP broadcast on port 9999. Android network service discovery support and Wi-Fi policy vary, so the SSID cache and manual relay IP entry remain fallbacks.
 - **Blocked networks**: Guest/enterprise WiFi often blocks broadcast and enables client isolation. Manual relay IP entry is the fallback.

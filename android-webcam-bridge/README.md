@@ -1,6 +1,6 @@
-# StreamCam Pro
+# ChurchCam Android bridge
 
-This project turns your Android phone into a remote-controlled webcam for OBS and live streaming. Camera controls and preview are available from a browser-based dashboard.
+This module turns an Android phone into a remote-controlled camera bridge for OBS and live streaming. Camera controls and preview are available from a browser-based dashboard.
 
 ## Key Features
 

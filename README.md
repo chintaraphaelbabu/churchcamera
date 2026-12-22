@@ -1,148 +1,151 @@
 # ChurchCam
 
-Android phone → professional OBS camera with tally, remote control, and focus peaking.
+ChurchCam turns Android phones into remotely controlled camera bridges for OBS Studio. A phone captures video with CameraX, serves an authenticated MJPEG stream directly to OBS, and receives tally and director-audio messages through a Node.js relay. The relay does not proxy video.
 
-## Features
+This repository is an active open-source project. The implementation and tests are the source of truth. Performance and production-readiness claims are intentionally limited to behavior verified by the checked-in code and automated tests.
 
-### Camera
-- **Resolution presets**: 720p, 1080p, 1440p, 4K
-- **Frame rate**: 24, 30, or 60 FPS
-- **Lens switching**: front/rear cameras and any physical lens on the device
-- **Manual ISO**: 100–3200 on the dashboard slider (step 50); the volume-key rail goes up to 6400. `0` = AUTO.
-- **Manual shutter**: 1–250 ms on the dashboard slider; the volume-key rail steps 0, 1, 2, 4, 8, 15, 30, 60, 120, 250, 500 ms. `0` = AUTO. Values display as e.g. `60ms`.
-- **White balance**: Kelvin slider 2500–10000 K on the phone; `0` = auto. Uses a Planckian approximation (`kelvinToRggbGains()`).
-- **Manual focus**: distance in diopters with an auto-focus toggle
-- **Exposure compensation**: -6 to +6 EV (only applied when ISO and shutter are both AUTO)
-- **Dual-layer zoom**: separate physical lens zoom and digital crop. The dashboard digital slider runs 1–10x; the phone volume rail caps combined zoom at 10x.
-- **Face tracking**: ML Kit face detection, throttled to every 5th analysis frame; click-to-follow in the dashboard
-- **Focus peaking**: edge-detection overlay on the phone preview
-- **Volume key control**: assign volume keys to focus/zoom/ISO/shutter rails
-- **Background streaming**: camera analysis runs on the ViewModel's process lifetime, so MJPEG and tally continue with the app in the background or the screen off (see the caveats in `problems.md`)
+## What is implemented
 
-### Streaming & OBS
-- **Authenticated MJPEG stream** at `/stream.mjpg` on plain HTTP port 8787 and HTTPS port 8788 when TLS is available. The per-install token is included in the OBS Stream URL shown in the phone app.
-- **Frame delivery**: each client receives each new frame once; slow clients skip intermediate frames instead of queuing duplicates.
-- **OBS connects directly to the phone**; the relay does not proxy video.
-- **Tally bridge**: OBS scene events → relay → phone; borders turn red (PROGRAM), yellow (PREVIEW), green (IDLE)
-- **Auto source matching**: the relay discovers OBS `browser_source` inputs, reads each URL's hostname, and maps it to the phone whose callback URL has the same hostname. A manual source name remains the fallback.
-- **obs-websocket v5** integration via the Node.js relay
-- **OBS Lua auto-start script**: `obs-relay.lua` launches the relay when OBS starts
+- Android CameraX capture with resolution, frame-rate, lens, focus, ISO, shutter, white balance, exposure compensation, zoom, focus peaking, and ML Kit face tracking controls
+- Authenticated phone dashboard, state API, settings API, tally API, MJPEG stream, and audio SSE/HTTP endpoints
+- Node.js relay with OBS WebSocket v5 integration, authenticated registration and heartbeat APIs, tally WebSocket delivery, DNS-SD advertisement, UDP discovery fallback, and a browser admin panel
+- Automatic OBS Browser Source matching by phone callback hostname, with manual source-name fallback
+- Push-to-talk audio between the phone, browser dashboard, and relay-connected phones
+- JVM unit tests for Android helpers and deterministic Node.js relay unit/smoke tests
 
-### Remote Control
-- **Phone web dashboard** at `http://<phone-ip>:8787/dashboard` (or `https://<phone-ip>:8788/dashboard` when TLS is available): live preview, camera settings, relay host, and OBS source name
-- **Relay admin panel** at `http://localhost:3000`: OBS connection/scene status, device cards with tally/latency/battery, and a director push-to-talk button. It has no per-phone camera controls; copy authenticated stream URLs from each phone's Connection Details drawer.
-- **SSID → relay-host cache**: remembers a relay host per WiFi network
-- **UDP broadcast discovery** on port 9999. Real mDNS/DNS-SD is not implemented; manual relay IP entry is the fallback.
+## Architecture
 
-### Audio intercom
-- **Format**: PCM16 mono, 44.1 kHz
-- **Phone mic → browser**: `/api/audio/out` SSE
-- **Browser dashboard mic → phone**: `/api/audio/in`
-- **Director mic → all phones**: relay WebSocket (`/api/audio/broadcast`)
-- **Not routed into OBS** as an audio source by default
+```mermaid
+flowchart LR
+    Phone[Android Bridge\nCameraX + Compose\nLocalBridgeServer]
+    Relay[Node.js Relay\nOBS integration + tally\nregistration + audio]
+    OBS[OBS Studio\nBrowser Sources\nobs-websocket v5]
+    Operator[Operator browser\nphone dashboard]
+    Admin[Relay admin browser]
 
-### Networking
-- SSID → relay-host cache: remembers the relay IP per WiFi network; used when no relay host is saved and as a registration fallback
-- LAN IP detection skips 169.254.x.x (Tailscale) addresses
-- Relay diagnostics endpoint at `/api/diagnostics` (port 3000) returns relay address, OBS status, and device list
-
-## Quick start
-
-### Phone app
-```powershell
-cd android-webcam-bridge
-./gradlew.bat assembleDebug
-# install app/build/outputs/apk/debug/app-debug.apk on phone
+    Phone -->|direct authenticated MJPEG| OBS
+    Phone -->|Bearer HTTP register/ping\n/tally WebSocket| Relay
+    Relay -->|obs-websocket v5| OBS
+    Operator -->|tokenized HTTP/SSE controls| Phone
+    Admin -->|Bearer API + SSE| Relay
+    Relay -->|tally + director audio| Phone
 ```
 
-### Relay
-```powershell
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for component boundaries, data flows, and trust boundaries.
+
+## Prerequisites
+
+- Android Studio with Android SDK API 37 and a physical Android device with a camera
+- JDK 17 for the Android build
+- Node.js 22 and npm 10 or newer for the relay
+- OBS Studio with obs-websocket v5 enabled
+- A network where the phone can reach the relay and OBS can reach the phone. Guest Wi-Fi and client isolation can require manual IP entry.
+
+## Build the Android app
+
+```bash
+cd android-webcam-bridge
+./gradlew assembleDebug --no-daemon
+```
+
+Install `app/build/outputs/apk/debug/app-debug.apk` on the phone. Release builds require signing properties supplied outside the repository. See [android-webcam-bridge/README.md](android-webcam-bridge/README.md).
+
+## Run the relay
+
+Create a strong relay token and keep it private.
+
+```bash
 cd obs-relay
-npm install
-$env:RELAY_HOST = "192.168.1.11"  # laptop Wi-Fi address
+npm ci
+export RELAY_AUTH_TOKEN="$(openssl rand -hex 32)"
 npm start
 ```
 
-Open `http://localhost:3000` to see the admin panel.
-For the director microphone over a LAN IP, use `https://<laptop-ip>:3443` and accept the certificate warning (requires the relay TLS certificate).
+PowerShell equivalent:
 
-### OBS
-1. Enable **obs-websocket v5** (Tools → WebSocket Server Settings, port 4455)
-2. Add a **Browser Source** → use the authenticated OBS Stream URL shown in the phone app's **Connection Details** drawer. Keep its `token` query parameter; the stream connects directly to the phone, without a relay proxy.
-3. For tally: in the phone dashboard's **Relay** section, enter `http://<relay-ip>:3000` and save. The phone registers automatically and keeps a relay WebSocket open for tally; `/api/register` and `/api/ping` remain available for manual use.
-4. Source names match automatically: the relay reads each OBS Browser Source URL hostname and maps it to the phone whose callback URL has the same hostname. A manual **Source Name** in the phone dashboard is the fallback. The admin panel shows an `AUTO` badge for matched phones, or an amber "set source name in phone dashboard" hint when no source matched.
-
-### Optional: auto-start relay with OBS
-In OBS → Tools → Scripts → Add Scripts → select `obs-relay/obs-relay.lua`. Uses `script_path()` — no hardcoded paths.
-
-## Repository layout
-
-```
-obs-relay/                          # Node.js relay
-  relay.js                          #   main relay process
-  lib/pure.js                       #   pure helpers: URL/hostname, device record, freshness
-  test/unit.js, test/smoke.js       #   unit + smoke tests run by npm test
-  obs-relay.lua                     #   OBS Lua auto-start script
-  admin/index.html                  #   status panel, tally cards, director mic
-  devices.json                      #   registered phone persistence
-
-android-webcam-bridge/              # Android app (Kotlin/Compose)
-  app/src/main/java/com/raphael/androidwebcambridge/
-    bridge/
-      BridgeViewModel.kt            #   state machine coordinating camera + relay + server
-      CameraSessionController.kt    #   Camera2 pipeline: capture, analysis, focus peaking, WB gains
-      LocalBridgeServer.kt          #   HTTP server: MJPEG stream + settings API
-      BridgeModels.kt               #   data models: settings, state, tally, resolution presets
-      RelayManager.kt               #   relay registration, heartbeat, SSID cache
-      BridgeHtmlAssets.kt           #   web dashboard HTML (Kotlin strings)
-    ui/
-      CameraScreen.kt               #   main camera UI, Kelvin slider, focus peaking overlay
-      components/
-        BottomStrip.kt              #   status bar: tally, ISO, shutter, WB, lens
-        SettingsTray.kt             #   settings drawer with all toggles
+```powershell
+cd obs-relay
+npm ci
+$env:RELAY_AUTH_TOKEN = (openssl rand -hex 32)
+npm start
 ```
 
-## API endpoints (phone)
+Open `http://localhost:3000` and enter the same token in the admin page. The static page can load without a token, but API requests and the event stream require the Bearer token. The relay exits when no token is configured unless `RELAY_ALLOW_INSECURE=true` is explicitly set for local tests.
 
-Plain HTTP on port 8787. When TLS is available, the same endpoints are also served on HTTPS port 8788.
-Phone server endpoints require the per-install access token. Copy the full authenticated URL from the phone app's **Connection Details** drawer; do not share it beyond trusted OBS clients.
+TLS is optional for local development. For a secure LAN deployment, configure an operator-managed PKCS#12 file with `TLS_PFX` and a unique `TLS_PASSWORD`. Generated certificates and passwords must stay outside the repository. The phone can also serve HTTPS on port 8788 using its per-install AndroidKeyStore certificate.
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/state?token=<token>` | GET | Full bridge state + settings JSON |
-| `/api/settings?token=<token>&iso=800` | GET | Update any setting field |
-| `/api/tally?token=<token>&tallyState=PROGRAM` | GET | Tally update (the relay normally pushes tally over WebSocket) |
-| `/stream.mjpg?token=<token>` | GET | MJPEG video stream |
-| `/dashboard?token=<token>` | GET | Web dashboard |
-| `/obs-bridge?token=<token>` | GET | OBS overlay page with tally indicator |
-| `/api/audio/in?token=<token>&d=<base64>` | GET | Browser/dashboard mic audio into the phone speaker |
-| `/api/audio/out?token=<token>` | GET | SSE audio from the phone mic to browser clients |
+## Connect a phone to OBS
 
-## Relay environment variables
+1. Open ChurchCam and grant camera and microphone permissions.
+2. Open the phone's Connection Details drawer and copy the authenticated dashboard and OBS stream URLs. Treat the tokenized URLs as credentials.
+3. In OBS, enable the obs-websocket v5 server on its configured port.
+4. Add an OBS Browser Source using the complete phone stream URL, including `?token=...`. OBS connects directly to the phone at `/stream.mjpg`.
+5. In the phone dashboard Relay section, enter the relay URL and the same `RELAY_AUTH_TOKEN`, then save. The app registers and heartbeats with the relay and maintains the tally WebSocket.
+6. Switch OBS scenes and confirm the phone border changes to PROGRAM, PREVIEW, or IDLE.
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `OBS_ADDRESS` | `ws://localhost:4455` | OBS websocket address |
-| `OBS_PASSWORD` | `` | OBS websocket password |
-| `SOURCE_NAME` | `Browser Full` | Fallback OBS source name when a device has none |
-| `ADMIN_PORT` | `3000` | Admin UI + relay WebSocket port |
-| `HTTPS_PORT` | `3443` | Secure admin UI + relay WebSocket port (when TLS is configured) |
-| `TLS_PFX` | `certs/relay.p12` | PKCS12 certificate for the secure relay server |
-| `TLS_PASSWORD` | `changeit` | PKCS12 password |
-| `RELAY_HOST` | auto-detected LAN IP | Laptop LAN IP advertised to phones |
-| `POLL_ON_START` | `true` | Skip initial tally scan if `false` |
-| `DEVICE_STALE_MS` | `10000` | Age after which a device is considered stale |
-| `DEVICE_GC_AGE_MS` | `300000` | Age after which an unresponsive device is removed |
+Relay discovery uses DNS-SD `_churchcam._tcp` where Android network services support it, with UDP broadcast on port 9999 and an SSID-aware cache as fallbacks. Manual relay IP entry is the reliable option on isolated networks.
 
-## Network requirements
+## Test and lint
 
-- Phone and laptop on the **same WiFi subnet** (UDP broadcast + HTTP reachability)
-- Works out of the box on home/guest-friendly single-subnet WiFi
-- Church, guest, and enterprise WiFi often blocks broadcast and enables client isolation; enter the relay IP manually in that case
-- Switching networks: the SSID cache can reuse the relay host known for the current network
-- Mobile hotspot: phone becomes a different subnet → use manual relay IP entry
-- Discovery uses UDP broadcast on port 9999 plus the SSID cache. There is no real mDNS/DNS-SD resolver.
+Relay checks are deterministic and do not require OBS.
 
-## Known limitations
+```bash
+cd obs-relay
+npm ci
+npm run lint
+npm test
+npm audit --omit=dev --audit-level=high
+```
 
-See [android-webcam-bridge/problems.md](android-webcam-bridge/problems.md). Highlights: process death or OEM battery killers can still stop background streaming, there is no adaptive quality, MJPEG is bandwidth-heavy, and the relay/phone endpoints have no authentication.
+Android checks require API 37 and JDK 17.
+
+```bash
+cd android-webcam-bridge
+./gradlew ktlintTestSourceSetCheck lintDebug testDebugUnitTest assembleDebug --no-daemon
+```
+
+Run both groups with `./scripts/reproducible-smoke.sh`. CI runs the same commands. The main-source Android ktlint task is currently advisory because the existing Compose/UI source has known style violations.
+
+## Troubleshooting
+
+- **Relay exits at startup**. Set `RELAY_AUTH_TOKEN`. Use `RELAY_ALLOW_INSECURE=true` only for a local test process.
+- **Phone cannot register**. Confirm the phone can reach the relay host and that the phone's relay token exactly matches `RELAY_AUTH_TOKEN`. Client isolation often blocks discovery and direct callbacks.
+- **OBS shows no video**. Use the full tokenized phone stream URL, confirm OBS can reach the phone IP, and check the phone dashboard's connected-client count.
+- **Tally remains IDLE**. Verify the relay is connected to OBS, the Browser Source URL uses the phone's callback hostname, and the admin card shows an AUTO match or a correct manual Source Name.
+- **Dashboard returns 401**. Re-copy the URL from Connection Details. The phone's per-install access token is required for dashboard, API, stream, and audio endpoints.
+- **Android build cannot find SDK**. Install API 37 and set `ANDROID_HOME` or `android-webcam-bridge/local.properties` locally. Do not commit `local.properties`.
+- **Background streaming stops**. Android process death, OEM battery policies, missing notification permission, and camera HAL behavior can stop a foreground stream. See [android-webcam-bridge/problems.md](android-webcam-bridge/problems.md).
+
+## Security model and limitations
+
+- Relay API and SSE requests use `Authorization: Bearer <RELAY_AUTH_TOKEN>` unless insecure mode is explicitly enabled.
+- Relay tally WebSockets authenticate a token and an already registered device id.
+- Phone dashboard, control, stream, and audio endpoints use a per-install access token in the URL. Anyone who obtains a tokenized URL can view and control that phone.
+- LAN connectivity is a trust boundary. Tokens do not provide user accounts, role separation, certificate pinning, or internet-facing hardening.
+- The default phone callback is plain HTTP on the local network. Relay HTTPS and phone HTTPS require operator-managed trust decisions for self-signed certificates.
+- MJPEG is bandwidth-heavy and there is no adaptive quality or H.264/WebRTC transport.
+- Relay and Android process lifecycles depend on the host OS, network, OBS availability, and device camera capabilities.
+
+Read the full [known limitations](android-webcam-bridge/problems.md). Do not treat ChurchCam as a v1.0 production broadcast system until the release checklist is complete.
+
+## Project layout
+
+```text
+android-webcam-bridge/   Android Kotlin/Compose app and JVM tests
+obs-relay/               Node.js relay, admin UI, Lua launcher, and tests
+docs/                    Architecture, maintainer plan, and CI guidance
+scripts/                 Reproducible local checks
+.github/workflows/       CI, release verification, and security workflows
+```
+
+## Demo workflow
+
+For a short demonstration, run the relay with a token, install the debug APK, open the phone dashboard, copy its authenticated stream URL into an OBS Browser Source, then set the relay host and token on the phone. Register a second phone to show automatic source matching and multiple-device tally. Toggle Program and Preview scenes in OBS while recording the phone border and relay admin cards. This workflow demonstrates implemented behavior without claiming a latency target.
+
+## CV-ready project description
+
+ChurchCam is an open-source Android-to-OBS camera bridge. It combines a CameraX phone app, an authenticated local MJPEG server, and a Node.js relay integrated with obs-websocket v5 to provide remote camera controls, automatic source matching, real-time tally delivery, and push-to-talk intercom across a local network. The repository includes deterministic relay protocol tests, focused Android JVM tests, reproducible build scripts, CI, security checks, and documented operational limits.
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md), use a feature branch, keep commits focused, run the relevant checks, and open a pull request targeting `main`. Never commit tokens, passwords, certificates, generated artifacts, or machine-specific paths.
