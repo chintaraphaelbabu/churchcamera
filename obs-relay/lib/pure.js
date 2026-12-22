@@ -76,6 +76,15 @@ function isDeviceFresh(device, now, staleMs) {
   return ageMs !== null && ageMs < staleMs;
 }
 
+function getStaleDeviceIds(devices, now, gcAgeMs) {
+  return Object.entries(devices || {})
+    .filter(([, device]) => {
+      const ageMs = getDeviceAgeMs(device, now);
+      return ageMs !== null && ageMs > gcAgeMs;
+    })
+    .map(([id]) => id);
+}
+
 // Pure equivalent of the old upsertDevice record-building logic. `previous`
 // is the already-resolved stored record (including its id); this function
 // only decides the new field values and never touches storage.
@@ -184,6 +193,7 @@ module.exports = {
   getDeviceSourceName,
   getDeviceAgeMs,
   isDeviceFresh,
+  getStaleDeviceIds,
   buildDeviceRecord,
   buildRegistrationHeartbeatPayload,
   validateDevicePayload,

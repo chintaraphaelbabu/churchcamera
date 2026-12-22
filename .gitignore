@@ -33,3 +33,7 @@ android-webcam-bridge/key
 
 # Logs
 *.log
+# Relay TLS material is generated per installation
+obs-relay/certs/*.crt
+obs-relay/certs/*.key
+obs-relay/certs/*.p12
