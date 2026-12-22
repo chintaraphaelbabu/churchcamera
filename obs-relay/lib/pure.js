@@ -76,6 +76,18 @@ function isDeviceFresh(device, now, staleMs) {
   return ageMs !== null && ageMs < staleMs;
 }
 
+// Return stored device ids whose last heartbeat is older than the GC window.
+// Missing or invalid timestamps are left for an operator to inspect instead
+// of being silently removed by an automated cleanup pass.
+function getStaleDeviceIds(devices, now, gcAgeMs) {
+  return Object.entries(devices || {})
+    .filter(([, device]) => {
+      const ageMs = getDeviceAgeMs(device, now);
+      return ageMs !== null && ageMs > gcAgeMs;
+    })
+    .map(([id]) => id);
+}
+
 // Pure equivalent of the old upsertDevice record-building logic. `previous`
 // is the already-resolved stored record (including its id); this function
 // only decides the new field values and never touches storage.
@@ -184,6 +196,7 @@ module.exports = {
   getDeviceSourceName,
   getDeviceAgeMs,
   isDeviceFresh,
+  getStaleDeviceIds,
   buildDeviceRecord,
   buildRegistrationHeartbeatPayload,
   validateDevicePayload,

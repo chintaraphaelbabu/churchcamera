@@ -201,6 +201,11 @@ class RelayManager(
                         ws: WebSocket,
                         response: Response,
                     ) {
+                        // A successful connection ends the old backoff loop. Leaving the
+                        // completed Job referenced caused reconnect state to look active
+                        // after a later network loss.
+                        tallyWsReconnectJob?.cancel()
+                        tallyWsReconnectJob = null
                         ws.send(JSONObject().put("type", "auth").put("deviceId", deviceId).put("token", token).toString())
                     }
 

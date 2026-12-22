@@ -106,6 +106,10 @@ cd android-webcam-bridge
 
 Run both groups with `./scripts/reproducible-smoke.sh`. CI runs the same commands. The main-source Android ktlint task is currently advisory because the existing Compose/UI source has known style violations.
 
+## Continuous integration
+
+Every pull request and push to `main` runs the locked relay install, ESLint, deterministic relay unit and smoke tests, Android test-source ktlint, Android lint, JVM unit tests, and a debug APK build. See [docs/CI.md](docs/CI.md) for exact commands and local prerequisites. Main-source ktlint remains advisory because the existing Compose/UI source has known style violations.
+
 ## Troubleshooting
 
 - **Relay exits at startup**. Set `RELAY_AUTH_TOKEN`. Use `RELAY_ALLOW_INSECURE=true` only for a local test process.

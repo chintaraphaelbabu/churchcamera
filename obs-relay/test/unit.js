@@ -16,6 +16,7 @@ const {
   getDeviceSourceName,
   getDeviceAgeMs,
   isDeviceFresh,
+  getStaleDeviceIds,
   buildDeviceRecord,
   buildRegistrationHeartbeatPayload,
   validateDevicePayload,
@@ -477,4 +478,19 @@ test('buildDeviceRecord leaves sourceName empty when none is known', () => {
 
   assert.equal(record.sourceName, '');
   assert.equal(record.sourceNameAuto, false);
+});
+
+
+test('getStaleDeviceIds removes only devices beyond the GC age', () => {
+  assert.deepEqual(getStaleDeviceIds({
+    old: { lastSeen: 1000 },
+    boundary: { lastSeen: 7000 },
+    recent: { lastSeen: 9001 },
+    unknown: {},
+  }, 10000, 3000), ['old']);
+});
+
+test('getStaleDeviceIds tolerates missing device maps and invalid timestamps', () => {
+  assert.deepEqual(getStaleDeviceIds(null, 10000, 3000), []);
+  assert.deepEqual(getStaleDeviceIds({ invalid: { lastSeen: 'never' } }, 10000, 3000), []);
 });
