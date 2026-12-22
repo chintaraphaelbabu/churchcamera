@@ -17,7 +17,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -40,6 +40,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
 
   verify-android:
     name: Verify Android
@@ -61,6 +62,8 @@ jobs:
 
   publish-release:
     name: Build & Publish Release
+    permissions:
+      contents: write
     needs: [verify-obs-relay, verify-android]
     runs-on: ubuntu-latest
     steps:

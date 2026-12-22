@@ -33,3 +33,6 @@ android-webcam-bridge/key
 
 # Logs
 *.log
+# Generated analysis and release artifacts
+graphify-out/
+android-webcam-bridge/app/release/
