@@ -37,7 +37,7 @@ flowchart TB
 
 - `BridgeViewModel` owns process-lifetime state and coordinates camera, local server, relay, audio, and network callbacks.
 - `CameraSessionController` owns CameraX binding, frame analysis, JPEG encoding, focus peaking, white balance, and face detection.
-- `LocalBridgeServer` is a hand-written socket server. It serves the phone dashboard, JSON state/settings/tally endpoints, direct MJPEG frames, and phone audio SSE/HTTP endpoints. Phone routes require the per-install access token.
+- `LocalBridgeServer` is a hand-written socket server. It serves the phone dashboard, JSON state/settings/tally endpoints, direct MJPEG frames, and phone audio SSE/HTTP endpoints. Phone routes require the per-install access token. Request lines, targets, headers, active connections, and inbound audio are bounded, and incomplete request headers time out.
 - `RelayManager` owns relay discovery, registration, heartbeat, SSID cache, and tally/audio WebSocket reconnect behavior.
 - `relay.js` owns OBS connection state, device records, source matching, tally decisions, admin HTTP/SSE, relay WebSocket authentication, and discovery advertisement. It never proxies phone video.
 

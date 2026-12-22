@@ -127,6 +127,7 @@ Every pull request and push to `main` runs the locked relay install, ESLint, det
 - Phone dashboard, control, stream, and audio endpoints use a per-install access token in the URL. Anyone who obtains a tokenized URL can view and control that phone.
 - LAN connectivity is a trust boundary. Tokens do not provide user accounts, role separation, certificate pinning, or internet-facing hardening.
 - The default phone callback is plain HTTP on the local network. Relay HTTPS and phone HTTPS require operator-managed trust decisions for self-signed certificates.
+- The phone local server bounds request lines, targets, headers, active connections, and inbound audio payloads. This limits resource abuse but does not provide user accounts or internet-facing hardening.
 - MJPEG is bandwidth-heavy and there is no adaptive quality or H.264/WebRTC transport.
 - Relay and Android process lifecycles depend on the host OS, network, OBS availability, and device camera capabilities.
 

@@ -38,6 +38,7 @@ This module turns an Android phone into a remote-controlled camera bridge for OB
 - **Single JPEG encode**: Each frame is JPEG-encoded once at the crop size and sent directly; OBS scales it. Output dimensions follow the crop (`cw x ch`), while the resolution preset sets the analysis target resolution.
 - **Background streaming**: Camera analysis is bound to the ViewModel's process lifetime; only the preview detaches when the Activity stops. Home or screen-off keeps MJPEG and tally alive. Process death, OEM battery killers, missing notification permission, and some camera HALs can still interrupt it (see [problems.md](problems.md)).
 - **Ports**: Plain HTTP on `8787`; HTTPS on `8788` when TLS is available.
+- **Request limits**: The local server bounds request lines, targets, headers, active connections, and inbound audio. It rejects malformed requests with `400`, oversized audio with `413`, and slow request headers time out after five seconds.
 - **H.264/WebRTC**: Not implemented.
 
 ## Architecture
