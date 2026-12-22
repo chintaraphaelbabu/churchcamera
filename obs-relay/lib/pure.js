@@ -76,6 +76,9 @@ function isDeviceFresh(device, now, staleMs) {
   return ageMs !== null && ageMs < staleMs;
 }
 
+// Return stored device ids whose last heartbeat is older than the GC window.
+// Missing or invalid timestamps are left for an operator to inspect instead
+// of being silently removed by an automated cleanup pass.
 function getStaleDeviceIds(devices, now, gcAgeMs) {
   return Object.entries(devices || {})
     .filter(([, device]) => {
