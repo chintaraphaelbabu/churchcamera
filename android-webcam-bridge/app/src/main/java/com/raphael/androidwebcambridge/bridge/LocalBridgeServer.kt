@@ -1,5 +1,6 @@
 package com.raphael.androidwebcambridge.bridge
 
+import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
