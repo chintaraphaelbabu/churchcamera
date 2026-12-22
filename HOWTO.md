@@ -45,11 +45,11 @@ In the relay folder (relative to the repo root):
 
 ```powershell
 cd obs-relay
-npm install
+npm ci
 npm start
 ```
 
-The relay starts two things:
+Set `RELAY_AUTH_TOKEN` before starting the relay. The relay starts two things:
 
 - OBS connection logic on the Node side
 - a small admin page on port `3000`
@@ -62,9 +62,9 @@ http://localhost:3000
 
 ## 3. Register the first phone
 
-Registration is automatic by default:
+Registration is automatic after the relay host and relay token are saved:
 
-1. Open the phone dashboard at `http://<phone-ip>:8787/dashboard` (or `https://<phone-ip>:8788/dashboard` when TLS is available).
+1. Open the phone dashboard at `http://<phone-ip>:8787/dashboard?token=<phone-token>` (or `https://<phone-ip>:8788/dashboard?token=<phone-token>` when TLS is available).
 2. In the **Relay** section, enter the relay host, for example:
 
 ```text
