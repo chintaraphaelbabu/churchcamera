@@ -101,36 +101,58 @@ data class BridgeSettings(
                 name: String,
                 parser: (String) -> T,
                 fallback: T,
-            ): T {
-                val raw = query[name] ?: return fallback
-                return runCatching { parser(raw) }.getOrElse { fallback }
+            ): T = query[name]?.let { raw -> runCatching { parser(raw) }.getOrNull() } ?: fallback
+
+            fun boundedInt(name: String, fallback: Int, range: IntRange): Int =
+                read(name, String::toInt, fallback).takeIf { it in range } ?: fallback
+
+            fun boundedFloat(name: String, fallback: Float, range: ClosedFloatingPointRange<Float>): Float {
+                val value = read(name, String::toFloat, fallback)
+                return value.takeIf { it.isFinite() && it in range } ?: fallback
             }
+
+            fun clampedFloat(name: String, fallback: Float, range: ClosedFloatingPointRange<Float>): Float {
+                val value = query[name]?.let { raw -> runCatching { raw.toFloat() }.getOrNull() }
+                return if (value != null && value.isFinite()) value.coerceIn(range.start, range.endInclusive) else fallback
+            }
+
+            fun selectedFaceId(): Int? {
+                val raw = query["selectedFaceId"] ?: return current.selectedFaceId
+                val faceId = raw.toIntOrNull() ?: return current.selectedFaceId
+                return when {
+                    faceId == -1 -> null
+                    faceId >= 0 -> faceId
+                    else -> current.selectedFaceId
+                }
+            }
+
+            val sampledOrConfiguredWhiteBalance =
+                sampledWhiteBalance ?: boundedInt("whiteBalanceKelvin", current.whiteBalanceKelvin, 0..10_000)
 
             return current.copy(
                 selectedCameraId = query["selectedCameraId"] ?: current.selectedCameraId,
-                physicalZoomRatio = read("physicalZoomRatio", String::toFloat, current.physicalZoomRatio),
-                zoomRatio = read("zoomRatio", String::toFloat, current.zoomRatio),
-                panX = read("panX", String::toFloat, current.panX),
-                panY = read("panY", String::toFloat, current.panY),
+                physicalZoomRatio = boundedFloat("physicalZoomRatio", current.physicalZoomRatio, 1f..10f),
+                zoomRatio = boundedFloat("zoomRatio", current.zoomRatio, 1f..10f),
+                panX = boundedFloat("panX", current.panX, -1f..1f),
+                panY = boundedFloat("panY", current.panY, -1f..1f),
                 faceFollowEnabled = query["faceFollowEnabled"]?.let { it == "true" || it == "1" } ?: current.faceFollowEnabled,
-                faceFollowStrength = read("faceFollowStrength", String::toFloat, current.faceFollowStrength).coerceIn(0.1f, 1f),
-                selectedFaceId = read("selectedFaceId", String::toInt, current.selectedFaceId ?: -1).let { if (it == -1) null else it },
-                exposureCompensation = read("exposureCompensation", String::toInt, current.exposureCompensation),
-                iso = read("iso", String::toInt, current.iso),
-                shutterSpeedMs = read("shutterSpeedMs", String::toInt, current.shutterSpeedMs),
+                faceFollowStrength = clampedFloat("faceFollowStrength", current.faceFollowStrength, 0.1f..1f),
+                selectedFaceId = selectedFaceId(),
+                exposureCompensation = boundedInt("exposureCompensation", current.exposureCompensation, -6..6),
+                iso = boundedInt("iso", current.iso, 0..6_400).let { if (it == 0 || it >= 100) it else current.iso },
+                shutterSpeedMs = boundedInt("shutterSpeedMs", current.shutterSpeedMs, 0..500),
                 whiteBalanceKelvin =
-                    sampledWhiteBalance ?: read("whiteBalanceKelvin", String::toInt, current.whiteBalanceKelvin),
-                focusDistanceDiopters = read("focusDistanceDiopters", String::toFloat, current.focusDistanceDiopters),
+                    sampledOrConfiguredWhiteBalance.takeIf { it == 0 || it in 2_500..10_000 }
+                        ?: current.whiteBalanceKelvin,
+                focusDistanceDiopters = boundedFloat("focusDistanceDiopters", current.focusDistanceDiopters, 0f..100f),
                 focusAuto =
-                    query["focusAuto"]?.let {
-                        it.lowercase() == "true" || it == "1"
-                    } ?: current.focusAuto,
-                frameRate = read("frameRate", String::toInt, current.frameRate),
+                    query["focusAuto"]?.let { it.lowercase() == "true" || it == "1" } ?: current.focusAuto,
+                frameRate = boundedInt("frameRate", current.frameRate, 24..60),
                 resolutionPreset = read("resolutionPreset", ResolutionPreset::valueOf, current.resolutionPreset),
-                jpegQuality = read("jpegQuality", String::toInt, current.jpegQuality),
-                bitrateMbps = read("bitrateMbps", String::toInt, current.bitrateMbps),
-                focusVelocity = read("focusVelocity", String::toFloat, current.focusVelocity),
-                zoomVelocity = read("zoomVelocity", String::toFloat, current.zoomVelocity),
+                jpegQuality = boundedInt("jpegQuality", current.jpegQuality, 1..100),
+                bitrateMbps = boundedInt("bitrateMbps", current.bitrateMbps, 1..100),
+                focusVelocity = boundedFloat("focusVelocity", current.focusVelocity, 0f..1f),
+                zoomVelocity = boundedFloat("zoomVelocity", current.zoomVelocity, 0f..1f),
                 screenDimEnabled = query["screenDimEnabled"]?.let { it == "true" || it == "1" } ?: current.screenDimEnabled,
             )
         }

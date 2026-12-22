@@ -146,3 +146,7 @@ Phone server endpoints require the per-install access token. Copy the full authe
 ## Known limitations
 
 See [android-webcam-bridge/problems.md](android-webcam-bridge/problems.md). Highlights: process death or OEM battery killers can still stop background streaming, there is no adaptive quality, MJPEG is bandwidth-heavy, and the relay/phone endpoints have no authentication.
+
+## Continuous integration
+
+Every pull request and push to `main` runs the locked relay install, ESLint, deterministic relay unit and smoke tests, Android test-source ktlint, Android lint, JVM unit tests, and a debug APK build. See [docs/CI.md](docs/CI.md) for the exact commands and local prerequisites. Main-source ktlint is currently advisory because the existing Compose/UI source has known style violations.

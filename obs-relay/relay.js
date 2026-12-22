@@ -15,6 +15,7 @@ const {
   getDeviceSourceName,
   getDeviceAgeMs,
   isDeviceFresh,
+  getStaleDeviceIds,
   buildDeviceRecord,
   buildRegistrationHeartbeatPayload,
   validateDevicePayload,
@@ -34,7 +35,11 @@ const ADMIN_PORT = process.env.ADMIN_PORT || 3000;
 const RELAY_HOST = process.env.RELAY_HOST || '';
 const HTTPS_PORT = process.env.HTTPS_PORT || 3443;
 const TLS_PFX = process.env.TLS_PFX || path.join(__dirname, 'certs', 'relay.p12');
-const TLS_PASSWORD = process.env.TLS_PASSWORD || 'changeit';
+const TLS_PASSWORD = process.env.TLS_PASSWORD || '';
+const TLS_ENABLED = Boolean(TLS_PFX && TLS_PASSWORD && fs.existsSync(TLS_PFX));
+const MAX_AUDIO_DATA_LENGTH = 256 * 1024;
+const MAX_TALLY_CONNECTIONS = 64;
+const MAX_HTTP_CONNECTIONS = 100;
 const RELAY_AUTH_TOKEN = (process.env.RELAY_AUTH_TOKEN || '').trim();
 const RELAY_ALLOW_INSECURE = process.env.RELAY_ALLOW_INSECURE === 'true';
 if (!RELAY_AUTH_TOKEN && !RELAY_ALLOW_INSECURE) {
@@ -554,12 +559,10 @@ setInterval(() => {
 setInterval(() => {
   const now = Date.now();
   let removed = 0;
-  for (const [id, device] of Object.entries(devices)) {
-    if (device.lastSeen && (now - device.lastSeen) > DEVICE_GC_AGE_MS) {
-      delete devices[id];
-      phoneSockets.delete(id);
-      removed++;
-    }
+  for (const id of getStaleDeviceIds(devices, now, DEVICE_GC_AGE_MS)) {
+    delete devices[id];
+    phoneSockets.delete(id);
+    removed++;
   }
   if (removed > 0) { saveDevices(); console.log('GC removed', removed, 'stale devices'); }
 }, 60000);
@@ -618,7 +621,7 @@ function startAdmin(){
     const validation = validateDevicePayload(payload, { requireUrl: true });
     if (!validation.ok) return res.status(400).json({ error: validation.error });
     const device = upsertDevice(payload);
-    console.log('REGISTER', { id: device.id, name: device.name, sourceName: device.sourceName, url: device.url });
+    console.log('REGISTER device', device.id);
     scheduleAutoMatch();
     void evaluateTally();
     void publishAdminState('register');
@@ -629,14 +632,24 @@ function startAdmin(){
     const validation = validateDevicePayload(payload, { requireUrl: true });
     if (!validation.ok) return res.status(400).json({ error: validation.error });
     const device = upsertDevice(payload);
-    console.log('PING', { id: device.id, name: device.name, sourceName: device.sourceName, url: device.url });
+    console.log('PING device', device.id);
     scheduleAutoMatch();
     void evaluateTally();
     void publishAdminState('ping');
     res.json({ok:true,id:device.id,lastSeen:device.lastSeen});
   });
-  app.delete('/api/devices/:id', (req,res)=>{
-    const id = req.params.id; delete devices[id]; saveDevices(); void evaluateTally(); void publishAdminState('delete'); res.json({ok:true});
+  app.delete('/api/devices/:id', (req, res) => {
+    const id = req.params.id;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id)) {
+      return res.status(400).json({ error: 'invalid device id' });
+    }
+    if (!devices[id]) return res.status(404).json({ error: 'device not found' });
+    delete devices[id];
+    phoneSockets.delete(id);
+    saveDevices();
+    void evaluateTally();
+    void publishAdminState('delete');
+    return res.json({ ok: true });
   });
   app.get('/api/diagnostics', async (req, res) => {
     try {
@@ -648,7 +661,11 @@ function startAdmin(){
   });
   app.post('/api/audio/broadcast', (req, res) => {
     const data = typeof req.body?.data === 'string' ? req.body.data : '';
-    if (!data) return res.status(400).json({ error: 'audio data required' });
+    const validBase64 = data.length > 0 && data.length <= MAX_AUDIO_DATA_LENGTH &&
+      data.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(data);
+    if (!validBase64) {
+      return res.status(400).json({ error: 'audio data must be valid bounded base64' });
+    }
     let sent = 0;
     for (const ws of phoneSockets.values()) {
       if (ws.readyState === WebSocket.OPEN) {
@@ -659,11 +676,25 @@ function startAdmin(){
     res.json({ ok: true, sent });
   });
 
+  app.use((error, _req, res, next) => {
+    if (error?.type === 'entity.parse.failed') {
+      return res.status(400).json({ error: 'malformed JSON request' });
+    }
+    if (error?.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'request body too large' });
+    }
+    return next(error);
+  });
+
   // Video stays on the documented direct, authenticated phone MJPEG route.
   // The old relay proxy was an SSRF boundary and is intentionally removed.
   const attachWebSocket = (server) => {
-    const wss = new WebSocket.Server({ server });
+    const wss = new WebSocket.Server({ server, maxPayload: 16 * 1024, perMessageDeflate: false });
     wss.on('connection', (ws, request) => {
+    if (wss.clients.size > MAX_TALLY_CONNECTIONS) {
+      ws.close(1013, 'too many tally connections');
+      return;
+    }
     if (!request.url || request.url.split('?')[0] !== '/tally') {
       ws.close(1008, 'tally path required');
       return;
@@ -677,34 +708,39 @@ function startAdmin(){
     ws.on('message', (data) => {
       try {
         const msg = JSON.parse(data);
-        if (msg.type === 'auth' && msg.deviceId) {
-          if (!hasWebSocketAuth(msg) || typeof msg.deviceId !== 'string' || !devices[msg.deviceId]) {
-            ws.close(1008, 'authentication failed');
-            return;
-          }
-          const previous = phoneSockets.get(msg.deviceId);
-          if (previous && previous !== ws) previous.close(4001, 'replaced by newer connection');
-          clearTimeout(authTimeout);
-          deviceId = msg.deviceId;
-          phoneSockets.set(deviceId, ws);
-          console.log('Tally WebSocket auth:', deviceId);
-          ws.send(JSON.stringify({ type: 'auth', ok: true }));
-          void evaluateTally();
+        if (msg.type !== 'auth' || typeof msg.deviceId !== 'string' || !hasWebSocketAuth(msg)) {
+          ws.close(1008, 'authentication failed');
+          return;
         }
-      } catch (e) { console.warn('WS message parse error', e?.message); }
+        if (!devices[msg.deviceId]) {
+          ws.close(1008, 'authentication failed');
+          return;
+        }
+        const previous = phoneSockets.get(msg.deviceId);
+        if (previous && previous !== ws) previous.close(4001, 'replaced by newer connection');
+        clearTimeout(authTimeout);
+        deviceId = msg.deviceId;
+        phoneSockets.set(deviceId, ws);
+        console.log('Tally WebSocket authenticated');
+        ws.send(JSON.stringify({ type: 'auth', ok: true }));
+        void evaluateTally();
+      } catch (e) {
+        console.warn('WS message rejected');
+        ws.close(1003, 'malformed message');
+      }
     });
     ws.on('close', () => {
       clearTimeout(authTimeout);
       if (deviceId && phoneSockets.get(deviceId) === ws) {
         phoneSockets.delete(deviceId);
-        console.log('Tally WebSocket disconnected:', deviceId);
+        console.log('Tally WebSocket disconnected');
       }
     });
     ws.on('error', (e) => { console.warn('Tally WS error', e?.message); });
     });
   };
 
-  if (fs.existsSync(TLS_PFX)) {
+  if (TLS_ENABLED) {
     // HTTP server redirects non-localhost requests to HTTPS so browsers get a
     // secure context (required for microphone / getUserMedia).
     const redirectApp = (req, res) => {
@@ -718,15 +754,18 @@ function startAdmin(){
       res.end();
     };
     const server = http.createServer(redirectApp);
+    server.maxConnections = MAX_HTTP_CONNECTIONS;
     attachWebSocket(server);
     server.listen(ADMIN_PORT, () => console.log('Admin UI (HTTP, redirects non-localhost to HTTPS) on http://localhost:'+ADMIN_PORT));
 
     const secureServer = https.createServer({ pfx: fs.readFileSync(TLS_PFX), passphrase: TLS_PASSWORD }, app);
+    secureServer.maxConnections = MAX_HTTP_CONNECTIONS;
     attachWebSocket(secureServer);
     secureServer.listen(HTTPS_PORT, () => console.log('Secure admin UI + WebSocket on https://localhost:'+HTTPS_PORT));
   } else {
     console.warn('HTTPS disabled; TLS certificate not found at', TLS_PFX);
     const server = http.createServer(app);
+    server.maxConnections = MAX_HTTP_CONNECTIONS;
     attachWebSocket(server);
     server.listen(ADMIN_PORT, () => console.log('Admin UI + WebSocket on http://localhost:'+ADMIN_PORT));
   }
@@ -772,7 +811,7 @@ function getLanIp() {
 }
 const lanIp = getLanIp();
 const discoveryPayload = JSON.stringify({
-  url: fs.existsSync(TLS_PFX) ? `https://${lanIp}:${HTTPS_PORT}` : `http://${lanIp}:${ADMIN_PORT}`,
+  url: TLS_ENABLED ? `https://${lanIp}:${HTTPS_PORT}` : `http://${lanIp}:${ADMIN_PORT}`,
 });
 udpSocket.on('error', (e) => console.warn('UDP socket error', e.message));
 udpSocket.bind(() => udpSocket.setBroadcast(true));
