@@ -127,7 +127,18 @@ data class BridgeSettings(
                 panY = boundedFloat("panY", current.panY, -1f..1f),
                 faceFollowEnabled = query["faceFollowEnabled"]?.let { it == "true" || it == "1" } ?: current.faceFollowEnabled,
                 faceFollowStrength = clampedFloat("faceFollowStrength", current.faceFollowStrength, 0.1f..1f),
-                selectedFaceId = query["selectedFaceId"]?.toIntOrNull()?.let { if (it == -1) null else it.takeIf { id -> id >= 0 } ?: current.selectedFaceId } ?: current.selectedFaceId,
+                selectedFaceId =
+                    when (val rawSelectedFaceId = query["selectedFaceId"]) {
+                        null -> current.selectedFaceId
+                        else ->
+                            rawSelectedFaceId.toIntOrNull()?.let { faceId ->
+                                when {
+                                    faceId == -1 -> null
+                                    faceId >= 0 -> faceId
+                                    else -> current.selectedFaceId
+                                }
+                            } ?: current.selectedFaceId
+                    },
                 exposureCompensation = boundedInt("exposureCompensation", current.exposureCompensation, -6..6),
                 iso = boundedInt("iso", current.iso, 0..6_400).let { if (it == 0 || it >= 100) it else current.iso },
                 shutterSpeedMs = boundedInt("shutterSpeedMs", current.shutterSpeedMs, 0..500),
