@@ -10,6 +10,7 @@ const {
   normalizeObsUrl,
   getTallyState,
   hostFromUrl,
+  sanitizeDeviceUrl,
   proxyDeviceIdFromUrl,
   isDefaultSourceName,
   getDeviceSourceName,
@@ -73,7 +74,7 @@ function saveDevices(){
 function upsertDevice(payload) {
   const now = Date.now();
   const incomingId = payload && payload.id ? String(payload.id) : null;
-  const incomingUrl = payload && payload.url ? String(payload.url) : null;
+  const incomingUrl = payload && payload.url ? sanitizeDeviceUrl(payload.url) : null;
 
   let recordId = incomingId && devices[incomingId] ? incomingId : null;
 
@@ -233,7 +234,7 @@ async function getSceneItems(sceneName) {
     const resp = await obs.call('GetSceneItemList', { sceneName });
     return resp.sceneItems || [];
   } catch (err) {
-    console.warn('GetSceneItemList failed for', sceneName, err.message);
+    console.warn('GetSceneItemList failed');
     return [];
   }
 }
@@ -295,7 +296,7 @@ async function getBrowserSourceMappings() {
           const host = hostFromUrl(rawUrl);
           if (host && !hosts.has(host)) hosts.set(host, inputName); // first input wins per host
         } catch (err) {
-          console.warn('GetInputSettings failed for', inputName, err.message || err);
+          console.warn('GetInputSettings failed');
         }
       }
     } catch (err) {
@@ -453,9 +454,9 @@ async function autoMatchDeviceSources() {
 
 async function connectOnce() {
   const url = normalizeObsUrl(OBS_ADDRESS);
-  console.log('Connecting to OBS at', url);
-  const result = await obs.connect(url, OBS_PASSWORD || undefined);
-  console.log('Connected to OBS:', result);
+  console.log('Connecting to OBS');
+  await obs.connect(url, OBS_PASSWORD || undefined);
+  console.log('Connected to OBS');
   connected = true;
   clearSceneItemCache(); // ponytail: never reuse items from a previous OBS session
   clearBrowserSourceCache(); // fresh input list after every (re)connect
@@ -473,18 +474,18 @@ async function connectOnce() {
 function installEventHandlers() {
   obs.on('CurrentProgramSceneChanged', async (event) => {
     programScene = event.sceneName;
-    console.log('CurrentProgramSceneChanged', programScene);
+    console.log('CurrentProgramSceneChanged');
     await evaluateTally();
   });
 
   obs.on('CurrentPreviewSceneChanged', async (event) => {
     previewScene = event.sceneName;
-    console.log('CurrentPreviewSceneChanged', previewScene);
+    console.log('CurrentPreviewSceneChanged');
     await evaluateTally();
   });
 
   obs.on('SceneItemEnableStateChanged', async (event) => {
-    console.log('SceneItemEnableStateChanged', event);
+    console.log('SceneItemEnableStateChanged');
     invalidateSceneCache(event.sceneName);
     await evaluateTally();
   });
@@ -504,8 +505,8 @@ function installEventHandlers() {
     await evaluateTally();
   });
 
-  obs.on('InputShowStateChanged', async (event) => {
-    console.log('InputShowStateChanged', event);
+  obs.on('InputShowStateChanged', async (_event) => {
+    console.log('InputShowStateChanged');
     await evaluateTally();
   });
 
@@ -525,15 +526,15 @@ function installEventHandlers() {
     scheduleAutoMatch();
   });
 
-  obs.on('ConnectionClosed', (data) => {
-    console.log('OBS connection closed', data);
+  obs.on('ConnectionClosed', (_data) => {
+    console.log('OBS connection closed');
     connected = false;
     clearSceneItemCache();
     clearBrowserSourceCache();
     void publishAdminState('disconnected');
   });
-  obs.on('AuthenticationFailure', (err) => console.warn('OBS auth failure', err));
-  obs.on('error', (err) => console.warn('OBS error', err));
+  obs.on('AuthenticationFailure', () => console.warn('OBS authentication failed'));
+  obs.on('error', () => console.warn('OBS error'));
 }
 
 // ponytail: WebSocket tally push — phone→relay persistent connection, no more failed HTTP tally

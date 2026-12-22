@@ -157,6 +157,9 @@ async function main() {
   const malformed = await request('POST', '/api/register', '{not-json');
   if (malformed.statusCode !== 400) throw new Error(`malformed JSON returned ${malformed.statusCode}`);
   console.log('PASS: malformed JSON is rejected with 400');
+  const invalidAudio = await request('POST', '/api/audio/broadcast', { data: 'not-base64!' });
+  if (invalidAudio.statusCode !== 400) throw new Error(`invalid audio returned ${invalidAudio.statusCode}`);
+  console.log('PASS: invalid audio data is rejected with 400');
   await expectRejectedTallySocket('missing-device');
   console.log('PASS: unknown device or token cannot authenticate a tally socket');
 
@@ -164,7 +167,7 @@ async function main() {
   const reg = await request('POST', '/api/register', {
     id: 'test-device-05',
     name: 'Smoke',
-    url: 'http://test.local/stream',
+    url: 'http://test.local/stream?token=phone-secret',
     rtt: 80,
   });
   if (reg.statusCode < 200 || reg.statusCode >= 300) {
@@ -206,6 +209,10 @@ async function main() {
   }
 
   console.log('PASS: /api/devices returned 200, device exists, latencyMs=', device.latencyMs);
+  if (device.url !== 'http://test.local/stream') {
+    throw new Error(`device callback URL was not sanitized: ${device.url}`);
+  }
+  console.log('PASS: device callback URL does not expose query credentials');
 
   // This checks the relay's RTT-derived metric, not end-to-end video latency.
   const latencyMs = device.latencyMs;

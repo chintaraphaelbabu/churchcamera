@@ -11,6 +11,7 @@ const {
   summarizeSceneMatch,
   getTallyState,
   hostFromUrl,
+  sanitizeDeviceUrl,
   proxyDeviceIdFromUrl,
   isDefaultSourceName,
   getDeviceSourceName,
@@ -211,6 +212,15 @@ test('hostFromUrl returns an empty string for missing or invalid URLs', () => {
   assert.equal(hostFromUrl('not a url'), '');
   assert.equal(hostFromUrl('://missing-scheme'), '');
   assert.equal(hostFromUrl('http://'), '');
+});
+
+test('sanitizeDeviceUrl removes credentials, query, and fragment data', () => {
+  assert.equal(
+    sanitizeDeviceUrl('http://user:pass@Phone.Local:8787/stream?token=secret#private'),
+    'http://phone.local:8787/stream'
+  );
+  assert.equal(sanitizeDeviceUrl('http://phone.local:8787'), 'http://phone.local:8787/');
+  assert.equal(sanitizeDeviceUrl('not a url'), '');
 });
 
 test('proxyDeviceIdFromUrl extracts device id from proxy stream URLs', () => {

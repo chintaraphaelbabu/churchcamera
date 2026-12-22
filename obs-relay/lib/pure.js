@@ -41,6 +41,23 @@ function hostFromUrl(rawUrl) {
   }
 }
 
+// Registration only needs the callback origin/path for source matching. Strip
+// credentials and query/hash data before a URL is persisted or returned to the
+// admin UI so tokenized URLs cannot become relay state.
+function sanitizeDeviceUrl(rawUrl) {
+  if (!rawUrl) return '';
+  try {
+    const parsed = new URL(String(rawUrl));
+    parsed.username = '';
+    parsed.password = '';
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.toString();
+  } catch (_) {
+    return '';
+  }
+}
+
 // A source name is "default" until a human (or auto-match) gives it a real
 // OBS input name. Phones send their Android model on every heartbeat.
 function isDefaultSourceName(device, sourceName, fallbackSourceName = DEFAULT_SOURCE_NAME) {
@@ -95,7 +112,7 @@ function buildDeviceRecord(payload, previous, now, sourceNameFallback = DEFAULT_
   const incoming = payload || {};
   const prev = previous || {};
   const incomingId = incoming.id ? String(incoming.id) : null;
-  const incomingUrl = incoming.url ? String(incoming.url) : null;
+  const incomingUrl = incoming.url ? sanitizeDeviceUrl(incoming.url) : null;
   const incomingName = incoming.name ? String(incoming.name) : null;
   const incomingSourceName = incoming.sourceName ? String(incoming.sourceName) : null;
 
@@ -191,6 +208,7 @@ module.exports = {
   summarizeSceneMatch,
   getTallyState,
   hostFromUrl,
+  sanitizeDeviceUrl,
   proxyDeviceIdFromUrl,
   isDefaultSourceName,
   getDeviceSourceName,
