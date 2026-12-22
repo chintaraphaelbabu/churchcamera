@@ -71,14 +71,13 @@ class LocalBridgeServerEndpointTest {
     ): String {
         Socket("127.0.0.1", port).use { socket ->
             socket.soTimeout = 2_000
-            socket.getOutputStream().use { output ->
-                output.write(
-                    "GET $target HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".toByteArray(
-                        StandardCharsets.UTF_8,
-                    ),
-                )
-                output.flush()
-            }
+            val output = socket.getOutputStream()
+            output.write(
+                "GET $target HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".toByteArray(
+                    StandardCharsets.UTF_8,
+                ),
+            )
+            output.flush()
             return String(socket.getInputStream().readBytes(), StandardCharsets.UTF_8)
         }
     }
