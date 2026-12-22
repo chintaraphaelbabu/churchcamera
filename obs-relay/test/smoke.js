@@ -103,6 +103,25 @@ function expectRejectedTallySocket(deviceId, token = 'wrong-token') {
   });
 }
 
+function expectTallySocketClose(path, payload, expectedCodes) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://${HOST}:${PORT}${path}`);
+    const timer = setTimeout(() => {
+      ws.terminate();
+      reject(new Error(`tally websocket was not closed for ${path}`));
+    }, 3000);
+    ws.once('open', () => ws.send(payload));
+    ws.once('close', (code) => {
+      clearTimeout(timer);
+      if (!expectedCodes.includes(code)) reject(new Error(`unexpected close code ${code} for ${path}`));
+      else resolve();
+    });
+    ws.once('error', () => {
+      // The ws client can emit an error before the close event for a 1009 frame.
+    });
+  });
+}
+
 function requestRaw(method, urlPath, body, authenticated = true) {
   return new Promise((resolve, reject) => {
     const headers = body === null
@@ -125,6 +144,28 @@ function requestRaw(method, urlPath, body, authenticated = true) {
 function request(method, urlPath, payload, authenticated = true) {
   const body = payload === undefined ? null : JSON.stringify(payload);
   return requestRaw(method, urlPath, body, authenticated);
+}
+
+function openEventStream(authenticated = true) {
+  return new Promise((resolve, reject) => {
+    const headers = authenticated ? { Authorization: 'Bearer smoke-relay-token' } : {};
+    const req = http.request({ hostname: HOST, port: PORT, path: '/events', method: 'GET', headers }, (res) => {
+      const timer = setTimeout(() => {
+        res.destroy();
+        reject(new Error('SSE endpoint did not send a response'));
+      }, 3000);
+      res.once('data', () => {
+        clearTimeout(timer);
+        resolve({ req, res });
+      });
+      res.once('error', (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+    });
+    req.once('error', reject);
+    req.end();
+  });
 }
 
 async function waitForReady() {
@@ -161,11 +202,42 @@ async function main() {
   const malformed = await requestRaw('POST', '/api/register', '{not-json');
   if (malformed.statusCode !== 400) throw new Error(`malformed JSON returned ${malformed.statusCode}`);
   console.log('PASS: malformed JSON is rejected with 400');
+  for (const [method, path] of [
+    ['GET', '/events'],
+    ['GET', '/api/diagnostics'],
+    ['POST', '/api/audio/broadcast'],
+    ['DELETE', '/api/devices/unknown'],
+  ]) {
+    const unauthorized = await request(method, path, method === 'POST' ? { data: 'c21wZQ==' } : undefined, false);
+    if (unauthorized.statusCode !== 401) throw new Error(`${method} ${path} returned ${unauthorized.statusCode} without auth`);
+    console.log(`PASS: ${method} ${path} rejects missing auth`);
+  }
+  const authorizedStream = await openEventStream();
+  if (authorizedStream.res.statusCode !== 200 || !String(authorizedStream.res.headers['content-type']).startsWith('text/event-stream')) {
+    throw new Error(`authorized /events response was ${authorizedStream.res.statusCode}`);
+  }
+  authorizedStream.req.on('error', () => {});
+  authorizedStream.req.destroy();
+  console.log('PASS: authorized /events opens an SSE stream');
   const invalidAudio = await request('POST', '/api/audio/broadcast', { data: 'not-base64!' });
   if (invalidAudio.statusCode !== 400) throw new Error(`invalid audio returned ${invalidAudio.statusCode}`);
   console.log('PASS: invalid audio data is rejected with 400');
   await expectRejectedTallySocket('missing-device');
   console.log('PASS: unknown device or token cannot authenticate a tally socket');
+  await expectTallySocketClose('/tally', '{not-json', [1003]);
+  console.log('PASS: malformed tally WebSocket JSON is rejected');
+  await expectTallySocketClose('/wrong-path', JSON.stringify({ type: 'auth' }), [1008]);
+  console.log('PASS: non-tally WebSocket paths are rejected');
+  await expectTallySocketClose('/tally', 'x'.repeat(16 * 1024 + 1), [1009]);
+  console.log('PASS: oversized tally WebSocket frames are rejected');
+
+  const invalidRegistration = await request('POST', '/api/register', {
+    id: 'invalid-url',
+    name: 'Invalid',
+    url: 'file:///etc/passwd',
+  });
+  if (invalidRegistration.statusCode !== 400) throw new Error(`invalid registration returned ${invalidRegistration.statusCode}`);
+  console.log('PASS: invalid registration URL is rejected with 400');
 
   // Register mock device with rtt so latencyMs is tracked
   const reg = await request('POST', '/api/register', {
