@@ -8,7 +8,7 @@ The relay uses `obs-websocket` v5 and evaluates each registered phone's OBS sour
 - `PREVIEW` when the source is visible in Preview
 - `IDLE` when it is in neither
 
-Each device stores its own `sourceName`. The relay auto-matches a phone to an OBS `browser_source` by comparing the source URL hostname with the phone's callback URL hostname. If a device has no usable name and no source matches, the relay falls back to `SOURCE_NAME`.
+Each device stores its own `sourceName`. The relay auto-matches a phone to an OBS `browser_source` by comparing the source URL hostname with the phone's callback URL hostname. Registration state stores only the callback scheme, host, and path, with userinfo, query, and fragment data removed. If a device has no usable name and no source matches, the relay falls back to `SOURCE_NAME`.
 
 ## Components
 
@@ -102,7 +102,7 @@ npm run lint
 
 ## Security
 
-The relay API, diagnostics/event stream, audio broadcast, and `/tally` identity assertions are authenticated. Device registration and deletion validate bounded IDs/strings, HTTP(S) callback URLs, battery values, and RTT. Request bodies, audio payloads, WebSocket payloads, HTTP connections, and tally connections have explicit limits. Relay logs avoid device names, source names, and callback URLs. TLS is optional for development and required for a secure LAN deployment. The legacy `/api/stream/:id` server-side proxy has been removed because direct authenticated phone MJPEG is the documented stream path and proxying registered URLs creates an SSRF boundary. OBS must use the phone's direct `/stream.mjpg?token=...` URL. Bearer tokens still grant broad relay administration, and the self-signed certificate workflow does not provide certificate pinning.
+The relay API, diagnostics/event stream, audio broadcast, and `/tally` identity assertions are authenticated. Device registration and deletion validate bounded IDs/strings, HTTP(S) callback URLs, battery values, and RTT. Request bodies, audio payloads, WebSocket payloads, HTTP connections, and tally connections have explicit limits. Routine relay logs omit device names, source names, callback URLs, and OBS event payloads. TLS is optional for development and required for a secure LAN deployment. The legacy `/api/stream/:id` server-side proxy has been removed because direct authenticated phone MJPEG is the documented stream path and proxying registered URLs creates an SSRF boundary. OBS must use the phone's direct `/stream.mjpg?token=...` URL. Bearer tokens still grant broad relay administration, and the self-signed certificate workflow does not provide certificate pinning.
 
 ## Files you may care about
 
