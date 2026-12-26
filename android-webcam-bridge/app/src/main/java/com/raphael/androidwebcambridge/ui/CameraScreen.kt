@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,7 +19,6 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -30,11 +28,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -55,7 +51,6 @@ import com.raphael.androidwebcambridge.bridge.BridgeViewModel
 import com.raphael.androidwebcambridge.bridge.CameraSessionController
 import com.raphael.androidwebcambridge.bridge.ForegroundService
 import com.raphael.androidwebcambridge.bridge.ResolutionPreset
-import com.raphael.androidwebcambridge.bridge.TallyState
 import com.raphael.androidwebcambridge.bridge.formatShutter
 import com.raphael.androidwebcambridge.ui.components.*
 import kotlinx.coroutines.delay
@@ -211,16 +206,14 @@ fun CameraScreen() {
     // ponytail: foreground service + battery exemption — OxygenOS kills without either
     LaunchedEffect(Unit) {
         runCatching { context.startForegroundService(Intent(context, com.raphael.androidwebcambridge.bridge.ForegroundService::class.java)) }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (!powerManager.isIgnoringBatteryOptimizations(context.packageName)) {
-                runCatching {
-                    context.startActivity(
-                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                            data = Uri.parse("package:${context.packageName}")
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    )
-                }
+        if (!powerManager.isIgnoringBatteryOptimizations(context.packageName)) {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
             }
         }
     }
@@ -330,7 +323,6 @@ fun CameraScreen() {
                                 triggered = true
                             }
                         },
-                        onDragEnd = { },
                     )
                 },
     ) {
@@ -402,7 +394,6 @@ fun CameraScreen() {
             }
         }
 
-        // Focus tap/lock indicator
         focusPos?.let { pos ->
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val arm = 20f      // length of each bracket arm

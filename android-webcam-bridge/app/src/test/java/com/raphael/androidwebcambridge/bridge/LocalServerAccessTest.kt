@@ -15,7 +15,6 @@ class LocalServerAccessTest {
 
         assertEquals(token, persisted)
         assertEquals(token, store.getOrCreate())
-        assertEquals(43, token.length)
         assertTrue(token.matches(Regex("[A-Za-z0-9_-]{43}")))
     }
 
@@ -61,7 +60,6 @@ class LocalServerAccessTest {
         assertTrue(landingPage.contains("/dashboard?token=$token"))
         assertTrue(landingPage.contains("/stream.mjpg?token=$token"))
         assertTrue(dashboardPage.contains("/stream.mjpg?token=$token"))
-        assertTrue(dashboardPage.contains("token=$token"))
         assertTrue(dashboardPage.contains("id=\"copyStreamUrl\""))
         assertTrue(
             dashboardPage.contains(

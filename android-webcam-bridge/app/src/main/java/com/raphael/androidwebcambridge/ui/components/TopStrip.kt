@@ -135,7 +135,6 @@ private fun TopInfoBar(state: BridgeState) {
         shape = RoundedCornerShape(12.dp),
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            // Camera label row
             val lensLabel = state.lensDisplayName.ifBlank { "CAM" }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -149,7 +148,6 @@ private fun TopInfoBar(state: BridgeState) {
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.5.sp,
                 )
-                // thin vertical rule
                 Box(
                     modifier = Modifier
                         .width(1.dp)
@@ -161,7 +159,6 @@ private fun TopInfoBar(state: BridgeState) {
                 InfoCapsule(text = if (state.settings.iso == 0) "ISO AUTO" else "ISO ${state.settings.iso}")
             }
 
-            // Status row
             val hasStatus = state.serverRunning
                     || state.tallyState != TallyState.IDLE
                     || state.connectedClients > 0

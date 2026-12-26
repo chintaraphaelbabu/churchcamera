@@ -94,13 +94,7 @@ internal class FaceFollowSmoother {
 
     @Synchronized
     fun hold(): FollowPan {
-        recentX.clear()
-        recentY.clear()
-        recentX.add(position.x)
-        recentY.add(position.y)
-        previousTarget = position
-        filteredVelocity = FollowPan(0f, 0f)
-        lastTimestampMs = null
+        reset(position)
         return position
     }
 
@@ -162,13 +156,12 @@ internal class FaceFollowSmoother {
         strength: Float,
     ): AxisResult {
         val error = target - current
+        val derivativeAlpha = alpha(dt, DERIVATIVE_CUTOFF)
         if (abs(error) <= DEAD_BAND) {
-            val derivativeAlpha = alpha(dt, DERIVATIVE_CUTOFF)
             return AxisResult(current, previousVelocity * (1f - derivativeAlpha))
         }
 
         val rawVelocity = (target - previousTarget) / dt
-        val derivativeAlpha = alpha(dt, DERIVATIVE_CUTOFF)
         val velocity = previousVelocity + (rawVelocity - previousVelocity) * derivativeAlpha
         val cutoff = MIN_CUTOFF + VELOCITY_BETA * strength * abs(velocity)
         val response = error * alpha(dt, cutoff)

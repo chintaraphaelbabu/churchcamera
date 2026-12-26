@@ -44,7 +44,6 @@ jobs:
         if: matrix.language == 'java-kotlin'
         working-directory: android-webcam-bridge
         run: |
-          chmod +x gradlew
           ./gradlew compileDebugUnitTestKotlin --no-daemon
       - name: Analyze
         uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3

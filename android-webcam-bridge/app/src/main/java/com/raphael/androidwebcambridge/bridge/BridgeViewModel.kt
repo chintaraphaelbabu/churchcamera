@@ -15,7 +15,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.BatteryManager
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
@@ -57,7 +56,6 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
                 }
             },
         ).getOrCreate()
-    private var networkCallbackRegistered = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     // ponytail: process-lifetime owner so CameraX keeps capturing after the Activity stops.
@@ -134,7 +132,6 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
             onServerError = { message -> updateState { it.copy(errorMessage = message, statusMessage = "Server failed") } },
         )
 
-    // ponytail: AudioRecord/AudioTrack inline, thin class if complexity grows
     private var audioRecorder: AudioRecord? = null
     private var audioTrack: AudioTrack? = null
     private var pttJob: Job? = null
@@ -145,10 +142,10 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
         val sr = 44100
         val minBuf = AudioRecord.getMinBufferSize(sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (minBuf <= 0) return
-        val source = if (Build.VERSION.SDK_INT >= 26) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.MIC
+        val source = MediaRecorder.AudioSource.UNPROCESSED
         audioRecorder =
             try {
-                AudioRecord(source, sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2) // ponytail: UNPROCESSED raw, MIC fallback
+                AudioRecord(source, sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2)
             } catch (_: Exception) {
                 null
             }
@@ -214,11 +211,9 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
     private val _state =
         MutableStateFlow(
             BridgeState(
-                serverRunning = false,
                 localIpAddress = findLocalIpv4Address(),
                 relayHost = prefs.getString("relay_host", "") ?: "",
                 relaySourceName = prefs.getString("relay_source_name", "") ?: "",
-                statusMessage = "Starting",
                 settings =
                     BridgeSettings(
                         focusVelocity = prefs.getFloat("focus_velocity", 0.1f),
@@ -336,7 +331,6 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
 
     private fun startNetworkWatch() {
         val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-        if (networkCallbackRegistered) return
         val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
         try {
             val cb =
@@ -347,7 +341,6 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
                 }
             cm.registerNetworkCallback(request, cb)
             networkCallback = cb
-            networkCallbackRegistered = true
         } catch (e: Exception) {
             Log.w("BridgeVM", "network watch: ${e.message}")
         }

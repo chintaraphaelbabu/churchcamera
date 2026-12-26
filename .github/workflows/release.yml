@@ -57,7 +57,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
           gradle-home-cache-cleanup: true
-      - run: chmod +x gradlew
       - run: ./gradlew ktlintTestSourceSetCheck lintDebug testDebugUnitTest --no-daemon
 
   publish-release:
@@ -96,7 +95,6 @@ jobs:
       - name: Build Android debug APK
         working-directory: android-webcam-bridge
         run: |
-          chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
           mkdir -p ../release-assets
           cp app/build/outputs/apk/debug/app-debug.apk "../release-assets/churchcam-${{ steps.meta.outputs.tag }}-debug.apk"

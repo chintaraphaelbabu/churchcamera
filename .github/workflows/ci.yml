@@ -69,9 +69,6 @@ jobs:
         with:
           gradle-home-cache-cleanup: true
 
-      - name: Ensure gradlew is executable
-        run: chmod +x gradlew
-
       - name: Verify toolchain
         run: |
           java -version
