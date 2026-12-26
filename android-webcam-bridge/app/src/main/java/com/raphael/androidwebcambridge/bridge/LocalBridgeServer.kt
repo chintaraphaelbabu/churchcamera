@@ -118,13 +118,15 @@ class LocalBridgeServer(
 
     // ponytail: shared audio bus, synchronized broadcast to all SSE clients
     private fun broadcastAudio(data: ByteArray) {
-        val b64 = Base64.encodeToString(data, Base64.NO_WRAP)
         synchronized(audioClients) {
+            if (audioClients.isEmpty()) return
+            val b64 = Base64.encodeToString(data, Base64.NO_WRAP)
+            val event = "data:$b64\n\n".toByteArray()
             val itr = audioClients.iterator()
             while (itr.hasNext()) {
                 try {
                     itr.next().let { c ->
-                        c.write("data:$b64\n\n".toByteArray())
+                        c.write(event)
                         c.flush()
                     }
                 } catch (_: Exception) {
