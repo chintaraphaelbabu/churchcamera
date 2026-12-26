@@ -197,32 +197,13 @@ async function collectDiagnostics() {
   };
 }
 
-// ponytail: 50ms debounce, no async queue
-let adminStateDebounce = null;
-function publishAdminState() {
-  if (adminStateDebounce) clearTimeout(adminStateDebounce);
-  adminStateDebounce = setTimeout(async () => {
-    adminStateDebounce = null;
-    try {
-      const diagnostics = await collectDiagnostics();
-      lastAdminState = {...diagnostics, publishedAt: Date.now()};
-      const payload = `event: state\nid: ${lastAdminState.publishedAt}\ndata: ${JSON.stringify(lastAdminState)}\n\n`;
-      for (const client of adminClients) {
-        if (client.destroyed) { adminClients.delete(client); continue; }
-        try { client.write(payload); } catch (_) { adminClients.delete(client); }
-      }
-    } catch (error) {
-      console.warn('publishAdminState error', error.message || error);
-    }
-  }, 50);
-}
+const { createAdminState } = require('./lib/admin-state');
+const { add: addAdmin, remove: removeAdmin, publish: publishAdminState } = createAdminState(collectDiagnostics);
 
 const obs = new OBSWebSocket();
 let programScene = null;
 let previewScene = null;
 let connected = false;
-const adminClients = new Set();
-let lastAdminState = null;
 
 // ponytail: tally pushed via WebSocket instead of HTTP — persistent phone→relay connection
 function pushTallyViaWs(device, state) {
@@ -592,13 +573,7 @@ function startAdmin(){
       'X-Accel-Buffering': 'no',
     });
     res.write('\n');
-    adminClients.add(res);
-
-    if (lastAdminState) {
-      res.write(`event: state\nid: ${lastAdminState.publishedAt}\ndata: ${JSON.stringify(lastAdminState)}\n\n`);
-    } else {
-      void publishAdminState('client-connect');
-    }
+    addAdmin(res);
 
     const heartbeat = setInterval(() => {
       try {
@@ -610,7 +585,7 @@ function startAdmin(){
 
     req.on('close', () => {
       clearInterval(heartbeat);
-      adminClients.delete(res);
+      removeAdmin(res);
     });
   });
   app.get('/api/devices', (req,res)=>{

@@ -504,3 +504,36 @@ test('getStaleDeviceIds tolerates missing device maps and invalid timestamps', (
   assert.deepEqual(getStaleDeviceIds(null, 10000, 3000), []);
   assert.deepEqual(getStaleDeviceIds({ invalid: { lastSeen: 'never' } }, 10000, 3000), []);
 });
+
+test('admin diagnostics run only for current subscribers', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = [];
+  const stream = require('../lib/admin-state').createAdminState(
+    () => new Promise(resolve => pending.push(resolve))
+  );
+  const messages = [];
+  const first = { write: data => messages.push(data) };
+  const second = { write: data => messages.push(data) };
+  stream.publish();
+  t.mock.timers.tick(100);
+  assert.equal(pending.length, 0);
+  stream.add(first);
+  stream.publish();
+  stream.remove(first);
+  t.mock.timers.tick(100);
+  assert.equal(pending.length, 1);
+  stream.add(second);
+  pending.shift()({ scene: 'old' });
+  await Promise.resolve();
+  assert.equal(messages.length, 0);
+  pending.shift()({ scene: 'live' });
+  await Promise.resolve();
+  assert.match(messages[0], /"scene":"live"/);
+  stream.add(first);
+  assert.equal(messages[1], messages[0]);
+  stream.remove(second);
+  stream.remove(first);
+  stream.add(second);
+  assert.equal(messages.length, 2);
+  assert.equal(pending.length, 1);
+});
