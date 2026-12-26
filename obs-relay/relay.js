@@ -315,6 +315,11 @@ async function evaluateTally() {
     return;
   }
   if (!connected) return;
+  // The first phone triggers a fresh evaluation when its socket joins.
+  if (phoneSockets.size === 0) {
+    void publishAdminState('tally');
+    return;
+  }
   evaluating = true;
   try {
     if (!programScene) {
