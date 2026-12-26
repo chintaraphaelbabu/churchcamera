@@ -23,7 +23,7 @@ const {
   validateDevicePayload,
 } = require('../lib/pure');
 const { publishRelayService } = require('../lib/discovery');
-const { decideTally, sendTally } = require('../lib/tally');
+const { createSceneItemCache, decideTally, sendTally } = require('../lib/tally');
 
 const SOURCE_NAME = 'Browser Full';
 
@@ -503,4 +503,39 @@ test('getStaleDeviceIds removes only devices beyond the GC age', () => {
 test('getStaleDeviceIds tolerates missing device maps and invalid timestamps', () => {
   assert.deepEqual(getStaleDeviceIds(null, 10000, 3000), []);
   assert.deepEqual(getStaleDeviceIds({ invalid: { lastSeen: 'never' } }, 10000, 3000), []);
+});
+
+test('scene reads share a pending call per name and expire 750ms after completion', async () => {
+  let time = 0;
+  const calls = [];
+  const cache = createSceneItemCache(async name => {
+    calls.push(name);
+    return [name];
+  }, () => time);
+  const reads = Array.from({ length: 10 }, () => cache.get('Main'));
+  time = 1000;
+  assert.deepEqual(await cache.get('Main'), ['Main']);
+  assert.deepEqual(await Promise.all(reads), Array(10).fill(['Main']));
+  assert.deepEqual(await cache.get('Other'), ['Other']);
+  time += 749;
+  await cache.get('Main');
+  assert.deepEqual(calls, ['Main', 'Other']);
+  time++;
+  await cache.get('Main');
+  assert.deepEqual(calls, ['Main', 'Other', 'Main']);
+});
+
+test('late scene replies cannot overwrite a newer scene or OBS session', async () => {
+  for (const reset of ['invalidate', 'clear']) {
+    const pending = [];
+    const cache = createSceneItemCache(() => new Promise(resolve => pending.push(resolve)), () => 0);
+    const old = cache.get('Main');
+    cache[reset]('Main');
+    const fresh = cache.get('Main');
+    pending[1](['new']);
+    await fresh;
+    pending[0](['old']);
+    await old;
+    assert.deepEqual(await cache.get('Main'), ['new']);
+  }
 });
