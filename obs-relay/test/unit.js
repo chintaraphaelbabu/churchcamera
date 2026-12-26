@@ -36,6 +36,34 @@ test('admin UI stores a token and sends bearer-authenticated requests', () => {
   assert.match(html, /escapeHtml\(d\.sourceName/);
 });
 
+test('admin polling stops while hidden and refreshes immediately on return', () => {
+  const html = fs.readFileSync(require.resolve('../admin/index.html'), 'utf8');
+  const document = new EventTarget();
+  const elements = {};
+  document.getElementById = id => elements[id] ??= { addEventListener() {} };
+  const timers = new Set();
+  let requests = 0;
+  require('node:vm').runInNewContext(html.split('<script>')[1].split('</script>')[0], {
+    document,
+    localStorage: { getItem() {}, setItem() {} },
+    fetch() { requests++; return new Promise(() => {}); },
+    setInterval(fn, ms) { assert.equal(ms, 10000); timers.add(fn); return fn; },
+    clearInterval(fn) { timers.delete(fn); },
+  });
+  assert.equal(requests, 1);
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  for (let i = 0; i < 6; i++) timers.forEach(fn => fn());
+  assert.equal(requests, 1);
+  elements.saveRelayToken.onclick();
+  assert.equal(requests, 2);
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(requests, 3);
+  timers.forEach(fn => fn());
+  assert.equal(requests, 4);
+});
+
 test('device store round trips atomically through temp file and rename', () => {
   const files = new Map();
   const calls = [];
