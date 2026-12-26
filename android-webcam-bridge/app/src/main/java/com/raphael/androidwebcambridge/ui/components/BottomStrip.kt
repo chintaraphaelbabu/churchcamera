@@ -141,7 +141,6 @@ private fun ControlTile(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Rail active indicator dot above value
             if (isRailActive) {
                 Box(
                     modifier = Modifier

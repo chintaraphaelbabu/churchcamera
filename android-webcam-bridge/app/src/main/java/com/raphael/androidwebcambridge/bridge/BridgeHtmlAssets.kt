@@ -46,7 +46,6 @@ object BridgeHtmlAssets {
               function report() {
                 const state = _isActive ? 'PROGRAM' : (_isVisible ? 'PREVIEW' : 'IDLE');
 
-                // update UI immediately
                 applyUi(state);
 
                 // debounce network updates to avoid spamming the phone
@@ -60,7 +59,6 @@ object BridgeHtmlAssets {
                 }, 300);
               }
 
-              // OBS Studio visibility events
               window.addEventListener('obsSourceVisibleOn', () => { _isVisible = true; report(); });
               window.addEventListener('obsSourceVisibleOff', () => { _isVisible = false; report(); });
               window.addEventListener('obsSourceActiveOn', () => { _isActive = true; report(); });
@@ -362,9 +360,7 @@ object BridgeHtmlAssets {
                 whiteBalancePicking = !whiteBalancePicking;
                 previewContainer.classList.toggle('wb-picking', whiteBalancePicking);
                 whiteBalancePickButton.classList.toggle('active', whiteBalancePicking);
-                whiteBalancePickerHint.textContent = whiteBalancePicking
-                  ? 'Click a bright white or neutral area'
-                  : 'Click a bright white or neutral area';
+                whiteBalancePickerHint.textContent = 'Click a bright white or neutral area';
               };
 
               previewContainer.addEventListener('click', async (event) => {
@@ -493,7 +489,6 @@ object BridgeHtmlAssets {
                   document.getElementById('btn-FOLLOW').className = set.faceFollowEnabled ? 'active' : '';
                   
                   const overlay = document.getElementById('faceOverlay');
-                  const streamImg = document.getElementById('streamImg');
                   
                   if (streamImg.complete) {
                     overlay.style.width = streamImg.clientWidth + 'px';
@@ -505,7 +500,6 @@ object BridgeHtmlAssets {
                     const box = document.createElement('div');
                     box.className = 'face-box' + (state.selectedFaceId === face.id ? ' selected' : '');
                     
-                    const z = set.zoomRatio;
                     const px = set.panX;
                     const py = set.panY;
                     
@@ -737,7 +731,6 @@ object BridgeHtmlAssets {
                   const idx=parseInt(b.dataset.idx);
                   const all=loadP();
                   const cur=all[idx];if(!cur)return;
-                  // ponytail: inline context menu, zero deps
                   document.querySelectorAll('.ctx-menu').forEach(m=>m.remove());
                   const m=document.createElement('div');
                   m.className='ctx-menu';m.style.cssText='position:fixed;z-index:999;background:#151a21;border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:4px 0;top:'+e.clientY+'px;left:'+e.clientX+'px';
@@ -807,12 +800,26 @@ object BridgeHtmlAssets {
 
               const pttBtn = document.getElementById('pttBtn');
               const pttStatus = document.getElementById('pttStatus');
-              pttBtn.onpointerdown = (e) => { e.preventDefault();
-                if (pttNode) return;
-                ac = ac || new AudioContext({sampleRate:44100}); ac.resume();
-                navigator.mediaDevices.getUserMedia({audio:true}).then(s => {
-                  pttStream = s; pttBtn.classList.add('active'); pttBtn.textContent = 'Speaking...'; pttStatus.textContent = 'Release to send';
-                  const src = ac.createMediaStreamSource(s);
+              let activePress = null;
+              pttBtn.onpointerdown = async (press) => {
+                press.preventDefault();
+                if (activePress) return;
+                activePress = press;
+                try {
+                  pttBtn.setPointerCapture(press.pointerId);
+                  ac = ac || new AudioContext({sampleRate:44100});
+                  await ac.resume();
+                  if (activePress !== press) return;
+                  const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+                  if (activePress !== press) {
+                    stream.getTracks().forEach(track => track.stop());
+                    return;
+                  }
+                  pttStream = stream;
+                  pttBtn.classList.add('active');
+                  pttBtn.textContent = 'Speaking...';
+                  pttStatus.textContent = 'Release to stop';
+                  const src = ac.createMediaStreamSource(stream);
                   pttNode = ac.createScriptProcessor(4096, 1, 1);
                   pttNode.onaudioprocess = (ev) => {
                     ev.outputBuffer.getChannelData(0).fill(0); // ponytail: prevent feedback
@@ -822,18 +829,28 @@ object BridgeHtmlAssets {
                     const bytes = new Uint8Array(pcm.buffer);
                     const packet = encodeURIComponent(btoa(String.fromCharCode(...bytes)));
                     audioSendChain = audioSendChain
-                      .then(() => fetch(apiUrl('/api/audio/in') + '&d=' + packet))
+                      .then(() => activePress === press && fetch(apiUrl('/api/audio/in') + '&d=' + packet))
                       .catch(e => console.error('audio-send', e));
                   };
                   src.connect(pttNode); pttNode.connect(ac.destination);
-                }).catch(e => { pttStatus.textContent = 'Mic access denied'; console.error('getUserMedia', e); });
+                } catch (error) {
+                  if (activePress !== press) return;
+                  stopPtt();
+                  pttStatus.textContent = 'Mic unavailable';
+                  console.error('PTT error', error);
+                }
               };
-              pttBtn.onpointerup = pttBtn.onpointercancel = () => {
-                if (!pttNode) return;
-                pttNode.disconnect(); pttNode = null;
+              function stopPtt() {
+                if (!activePress) return;
+                activePress = null;
+                pttNode?.disconnect(); pttNode = null;
                 pttStream?.getTracks().forEach(t => t.stop()); pttStream = null;
                 pttBtn.classList.remove('active'); pttBtn.textContent = 'Hold to Speak'; pttStatus.textContent = '';
+              }
+              pttBtn.onpointerup = pttBtn.onpointercancel = pttBtn.onlostpointercapture = event => {
+                if (event.pointerId === activePress?.pointerId) stopPtt();
               };
+              window.addEventListener('blur', stopPtt);
 
               setInterval(updateUI, 4000);
               updateUI();

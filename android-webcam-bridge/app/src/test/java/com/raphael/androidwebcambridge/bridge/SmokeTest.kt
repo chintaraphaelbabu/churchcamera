@@ -1,4 +1,3 @@
-// ponytail: single smoke test — BridgeSettings fromQuery + data class api
 package com.raphael.androidwebcambridge.bridge
 
 import org.junit.Assert.assertEquals

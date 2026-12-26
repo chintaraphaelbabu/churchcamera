@@ -259,7 +259,6 @@ function escapeHtml(value) {
 }
 
 function fmtAge(ms) {
-  if (ms == null) return '';
   const s = Math.round(ms / 1000);
   if (s < 60)  return s + 's ago';
   const m = Math.round(s / 60);
@@ -358,7 +357,11 @@ startPolling();
 // ── Director PTT (AudioWorklet with ScriptProcessor fallback) ─────
 let audioCtx = null, micStream = null, sending = Promise.resolve();
 
+let activePress = null;
+
 function stopPtt() {
+  if (!activePress) return;
+  activePress = null;
   if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
   if (audioCtx)  { audioCtx.close().catch(() => {}); audioCtx = null; }
   pttBtn.classList.remove('active', 'error');
@@ -367,12 +370,21 @@ function stopPtt() {
   pttStatus.textContent = 'Ready — push and hold to broadcast to all cameras';
 }
 
-async function startPtt() {
-  if (micStream) return; // already open
+async function startPtt(press) {
+  press.preventDefault();
+  if (activePress) return;
+  activePress = press;
   try {
-    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    pttBtn.setPointerCapture(press.pointerId);
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (activePress !== press) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    micStream = stream;
     audioCtx  = new AudioContext({ sampleRate: 44100 });
     await audioCtx.resume();
+    if (activePress !== press) return;
 
     pttBtn.classList.add('active');
     pttBtn.textContent = 'Speaking…';
@@ -387,7 +399,7 @@ async function startPtt() {
         pcm[i] = Math.max(-32768, Math.min(32767, float32[i] * 32768 * 1.5));
       const data = btoa(String.fromCharCode(...new Uint8Array(pcm.buffer)));
       sending = sending.then(() =>
-        authFetch('/api/audio/broadcast', {
+        activePress === press && authFetch('/api/audio/broadcast', {
           method: 'POST',
           headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ data }),
@@ -413,8 +425,12 @@ async function startPtt() {
         registerProcessor('pcm-sender', PcmSender);
       `], { type: 'application/javascript' });
       const url = URL.createObjectURL(blob);
-      await audioCtx.audioWorklet.addModule(url);
-      URL.revokeObjectURL(url);
+      try {
+        await audioCtx.audioWorklet.addModule(url);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      if (activePress !== press) return;
       const worklet = new AudioWorkletNode(audioCtx, 'pcm-sender');
       worklet.port.onmessage = e => sendPcm(e.data);
       src.connect(worklet);
@@ -426,6 +442,7 @@ async function startPtt() {
       sp.connect(audioCtx.destination);
     }
   } catch (err) {
+    if (activePress !== press) return;
     console.error('PTT error', err);
     stopPtt();
     pttBtn.classList.add('error');
@@ -438,9 +455,14 @@ async function startPtt() {
   }
 }
 
-pttBtn.addEventListener('pointerdown', e => { e.preventDefault(); startPtt(); });
-pttBtn.addEventListener('pointerup',   stopPtt);
-pttBtn.addEventListener('pointercancel', stopPtt);
+pttBtn.addEventListener('pointerdown', startPtt);
+function releasePtt(event) {
+  if (event.pointerId === activePress?.pointerId) stopPtt();
+}
+pttBtn.addEventListener('pointerup', releasePtt);
+pttBtn.addEventListener('pointercancel', releasePtt);
+pttBtn.addEventListener('lostpointercapture', releasePtt);
+window.addEventListener('blur', stopPtt);
 </script>
 </body>
 </html>

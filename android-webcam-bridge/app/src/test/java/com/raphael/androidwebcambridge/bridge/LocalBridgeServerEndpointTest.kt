@@ -54,6 +54,44 @@ class LocalBridgeServerEndpointTest {
         }
     }
 
+    @Test
+    fun disconnectedAudioStreamsReleaseConnectionSlotsEvenWhenSilent() {
+        val port = ServerSocket(0).use { it.localPort }
+        val server =
+            LocalBridgeServer(
+                port = port,
+                accessToken = "endpoint-secret",
+                onRemoteUpdate = {},
+                onConnectionStatusChanged = {},
+                onServerError = { throw AssertionError(it) },
+            )
+        server.start()
+        try {
+            awaitServer(port)
+            val deadline = System.nanoTime() + 10_000_000_000L
+            var accepted = 0
+            while (accepted <= LocalBridgeRequestLimits.MAX_ACTIVE_CONNECTIONS && System.nanoTime() < deadline) {
+                val status =
+                    Socket("127.0.0.1", port).use { socket ->
+                        socket.soTimeout = 2_000
+                        socket.setSoLinger(true, 0)
+                        socket.getOutputStream().write(
+                            "GET /api/audio/out?token=endpoint-secret HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray(),
+                        )
+                        socket.getInputStream().bufferedReader().readLine()
+                    }
+                when (status) {
+                    "HTTP/1.1 200 OK" -> accepted++
+                    "HTTP/1.1 503 Service Unavailable" -> Thread.sleep(100)
+                    else -> throw AssertionError("unexpected audio response: $status")
+                }
+            }
+            assertTrue("silent streams exhausted connection slots", accepted > LocalBridgeRequestLimits.MAX_ACTIVE_CONNECTIONS)
+        } finally {
+            server.stop()
+        }
+    }
+
     private fun awaitServer(port: Int) {
         var started = false
         repeat(40) {

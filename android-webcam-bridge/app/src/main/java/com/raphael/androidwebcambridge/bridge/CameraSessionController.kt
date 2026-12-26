@@ -148,7 +148,6 @@ class CameraSessionController(context: Context) {
                 .setTargetResolution(targetResolution)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
 
-        // ponytail: inline extender setup instead of two overloads
         Camera2Interop.Extender(
             previewBuilder,
         ).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(settings.frameRate, settings.frameRate))
@@ -380,7 +379,6 @@ class CameraSessionController(context: Context) {
         val control = activeCamera.cameraControl
         val c2Control = camera2Control ?: Camera2CameraControl.from(control).also { camera2Control = it }
 
-        // Apply Physical Hardware Zoom
         control.setZoomRatio(settings.physicalZoomRatio)
 
         val builder = CaptureRequestOptions.Builder()
@@ -393,9 +391,7 @@ class CameraSessionController(context: Context) {
         if (settings.iso > 0 || settings.shutterSpeedMs > 0) {
             builder.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
 
-            // Apply ISO if manual, otherwise default to a mid-range value (e.g., 400) or keep auto?
             // Usually, if we turn AE off, we must provide both.
-            // We'll use a sensible default (1/50s and ISO 400) if one is auto.
             val targetIso = if (settings.iso > 0) settings.iso else 400
             val targetShutterMs = if (settings.shutterSpeedMs > 0) settings.shutterSpeedMs else 20
 
@@ -498,13 +494,11 @@ class CameraSessionController(context: Context) {
 
         val yuvImage = YuvImage(nv21, ImageFormat.NV21, width, height, null)
 
-        // 1. Calculate the base 16:9 crop area
         val targetAspect = 16f / 9f
         val sensorAspect = width.toFloat() / height.toFloat()
 
         val baseW = if (sensorAspect > targetAspect) height * targetAspect else width.toFloat()
 
-        // 2. Calculate crop dimensions with grid-snapping
         val zoom = settings.zoomRatio.coerceAtLeast(1.0f)
         var cw = ((baseW / zoom).toInt() / 16) * 16
         var ch = (cw * 9) / 16
@@ -519,7 +513,6 @@ class CameraSessionController(context: Context) {
             ch = height
         }
 
-        // 3. Apply pan/tilt
         val maxScrollX = (width - cw) / 2
         val maxScrollY = (height - ch) / 2
 

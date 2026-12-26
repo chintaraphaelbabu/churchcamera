@@ -2,6 +2,7 @@ package com.raphael.androidwebcambridge.bridge
 
 import android.util.Base64
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,6 +20,7 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketException
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicInteger
@@ -119,7 +121,7 @@ class LocalBridgeServer(
     }
 
     // ponytail: shared audio bus, synchronized broadcast to all SSE clients
-    private fun broadcastAudio(data: ByteArray) {
+    fun broadcastPhoneAudio(data: ByteArray) {
         synchronized(audioClients) {
             if (audioClients.isEmpty()) return
             val b64 = Base64.encodeToString(data, Base64.NO_WRAP)
@@ -136,11 +138,6 @@ class LocalBridgeServer(
                 }
             }
         }
-    }
-
-    // phone-recorded audio → browser SSE clients
-    fun broadcastPhoneAudio(data: ByteArray) {
-        broadcastAudio(data)
     }
 
     fun updateState(state: BridgeState) {
@@ -184,7 +181,13 @@ class LocalBridgeServer(
 
     private suspend fun acceptClients(listener: ServerSocket?) {
         while (scope.isActive && listener != null) {
-            val socket = listener.accept()
+            val socket =
+                try {
+                    listener.accept()
+                } catch (error: SocketException) {
+                    if (listener.isClosed) return
+                    throw error
+                }
             if (activeConnections.incrementAndGet() > LocalBridgeRequestLimits.MAX_ACTIVE_CONNECTIONS) {
                 activeConnections.decrementAndGet()
                 socket.use { client ->
@@ -308,8 +311,18 @@ class LocalBridgeServer(
                         output.flush()
                         synchronized(audioClients) { audioClients.add(output) }
                         try {
-                            while (socket.isConnected && !socket.isClosed && scope.isActive) delay(500)
-                        } catch (_: Exception) {
+                            // A peer closing an idle SSE stream doesn't clear Socket.isConnected.
+                            // Comment frames detect disconnects without generating audio events.
+                            while (scope.isActive) {
+                                delay(2_000L)
+                                synchronized(audioClients) {
+                                    if (output !in audioClients) return@use
+                                    output.write(": keepalive\n\n".toByteArray())
+                                    output.flush()
+                                }
+                            }
+                        } catch (_: java.io.IOException) {
+                            // A disconnected browser is normal.
                         } finally {
                             synchronized(audioClients) { audioClients.remove(output) }
                         }
@@ -323,6 +336,8 @@ class LocalBridgeServer(
                     delay(10)
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.w(TAG, "handleClient: ${e.message}")
         }
@@ -351,7 +366,6 @@ class LocalBridgeServer(
             while (socket.isConnected && !socket.isClosed && scope.isActive) {
                 val sequence = frameSequence.get()
                 if (sequence == lastSentSequence) {
-                    // ponytail: no new frame — brief poll, no write
                     delay(2L)
                     continue
                 }

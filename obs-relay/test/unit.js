@@ -46,6 +46,7 @@ test('admin polling stops while hidden and refreshes immediately on return', () 
   let requests = 0;
   require('node:vm').runInNewContext(html.split('<script>')[1].split('</script>')[0], {
     document,
+    window: new EventTarget(),
     localStorage: { getItem() {}, setItem() {} },
     fetch() { requests++; return new Promise(() => {}); },
     setInterval(fn, ms) { assert.equal(ms, 10000); timers.add(fn); return fn; },
