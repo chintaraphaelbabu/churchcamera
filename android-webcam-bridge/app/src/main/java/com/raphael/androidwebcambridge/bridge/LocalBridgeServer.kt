@@ -2,6 +2,7 @@ package com.raphael.androidwebcambridge.bridge
 
 import android.util.Base64
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,6 +20,7 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketException
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicInteger
@@ -175,7 +177,13 @@ class LocalBridgeServer(
 
     private suspend fun acceptClients(listener: ServerSocket?) {
         while (scope.isActive && listener != null) {
-            val socket = listener.accept()
+            val socket =
+                try {
+                    listener.accept()
+                } catch (error: SocketException) {
+                    if (listener.isClosed) return
+                    throw error
+                }
             if (activeConnections.incrementAndGet() > LocalBridgeRequestLimits.MAX_ACTIVE_CONNECTIONS) {
                 activeConnections.decrementAndGet()
                 socket.use { client ->
@@ -324,6 +332,8 @@ class LocalBridgeServer(
                     delay(10)
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.w(TAG, "handleClient: ${e.message}")
         }
