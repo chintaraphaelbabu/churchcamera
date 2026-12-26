@@ -71,6 +71,12 @@ function isDefaultSourceName(device, sourceName, fallbackSourceName = DEFAULT_SO
   return false;
 }
 
+function hasAutoMatchCandidate(devices, fallbackSourceName) {
+  return Object.values(devices).some(device =>
+    device && (device.sourceNameAuto || isDefaultSourceName(device, undefined, fallbackSourceName))
+  );
+}
+
 function getDeviceSourceName(device, fallbackSourceName = DEFAULT_SOURCE_NAME) {
   const sourceName = device && device.sourceName ? String(device.sourceName).trim() : '';
   if (sourceName) return sourceName;
@@ -211,6 +217,7 @@ module.exports = {
   sanitizeDeviceUrl,
   proxyDeviceIdFromUrl,
   isDefaultSourceName,
+  hasAutoMatchCandidate,
   getDeviceSourceName,
   getDeviceAgeMs,
   isDeviceFresh,

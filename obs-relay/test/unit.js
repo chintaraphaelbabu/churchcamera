@@ -14,6 +14,7 @@ const {
   sanitizeDeviceUrl,
   proxyDeviceIdFromUrl,
   isDefaultSourceName,
+  hasAutoMatchCandidate,
   getDeviceSourceName,
   getDeviceAgeMs,
   isDeviceFresh,
@@ -302,6 +303,19 @@ test('proxyDeviceIdFromUrl extracts device id from proxy stream URLs', () => {
   assert.equal(proxyDeviceIdFromUrl('invalid-url'), '');
   assert.equal(proxyDeviceIdFromUrl(''), '');
   assert.equal(proxyDeviceIdFromUrl(null), '');
+});
+
+test('auto-match skips empty and manual-only device lists, including missing records', () => {
+  const manual = { name: 'Pixel', sourceName: 'Wide' };
+  assert.equal(hasAutoMatchCandidate({}, SOURCE_NAME), false);
+  assert.equal(hasAutoMatchCandidate({ a: manual, b: null }, SOURCE_NAME), false);
+  for (const candidate of [
+    { name: 'Phone', sourceName: 'Phone' },
+    { sourceName: 'Custom fallback' },
+    { sourceName: 'Close', sourceNameAuto: true, lastSeen: 1 },
+  ]) {
+    assert.equal(hasAutoMatchCandidate({ a: manual, b: candidate }, 'Custom fallback'), true);
+  }
 });
 
 test('isDefaultSourceName treats blank, device-name, and fallback names as default', () => {
