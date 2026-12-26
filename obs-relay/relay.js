@@ -11,7 +11,6 @@ const {
   getTallyState,
   hostFromUrl,
   sanitizeDeviceUrl,
-  proxyDeviceIdFromUrl,
   isDefaultSourceName,
   getDeviceSourceName,
   getDeviceAgeMs,
@@ -23,6 +22,7 @@ const {
 } = require('./lib/pure');
 const { publishRelayService } = require('./lib/discovery');
 const { createDeviceStore } = require('./lib/device-store');
+const { readBrowserSources } = require('./lib/browser-sources');
 const { createSceneItemCache, decideTally, sendTally } = require('./lib/tally');
 
 const OBS_ADDRESS = process.env.OBS_ADDRESS || 'ws://localhost:4455';
@@ -251,21 +251,7 @@ async function getBrowserSourceMappings() {
     const proxyIds = new Map();
     let ok = true;
     try {
-      const list = await obs.call('GetInputList', { inputKind: 'browser_source' });
-      for (const input of (list && list.inputs) || []) {
-        const inputName = input && input.inputName;
-        if (!inputName) continue;
-        try {
-          const settings = await obs.call('GetInputSettings', { inputName });
-          const rawUrl = settings && settings.inputSettings && settings.inputSettings.url;
-          const proxyId = proxyDeviceIdFromUrl(rawUrl);
-          if (proxyId && !proxyIds.has(proxyId)) proxyIds.set(proxyId, inputName);
-          const host = hostFromUrl(rawUrl);
-          if (host && !hosts.has(host)) hosts.set(host, inputName); // first input wins per host
-        } catch (err) {
-          console.warn('GetInputSettings failed');
-        }
-      }
+      await readBrowserSources(obs, hosts, proxyIds);
     } catch (err) {
       ok = false;
       console.warn('GetInputList failed', err.message || err);
