@@ -94,6 +94,7 @@ npm run lint
 - `TLS_PFX` - PKCS12 certificate path, default `certs/relay.p12`
 - `TLS_PASSWORD` - PKCS12 password. Required when `TLS_PFX` is present; there is no built-in password
 - `RELAY_HOST` - laptop LAN IP advertised to phones, useful when multiple adapters exist
+- `RELAY_LOG_HEARTBEATS` - set to `true` to log each successful phone heartbeat for troubleshooting. Registration and error logs remain enabled by default.
 - `POLL_ON_START` - set to `false` to skip the first tally scan
 - `DEVICE_STALE_MS` - stale threshold, default `10000`
 - `DEVICE_GC_AGE_MS` - device removal age, default `300000`

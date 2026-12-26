@@ -14,6 +14,7 @@ const {
   sanitizeDeviceUrl,
   proxyDeviceIdFromUrl,
   isDefaultSourceName,
+  hasAutoMatchCandidate,
   getDeviceSourceName,
   getDeviceAgeMs,
   isDeviceFresh,
@@ -228,6 +229,49 @@ test('summarizeSceneMatch accepts any enabled matching item', () => {
   assert.equal(summarizeSceneMatch(items, 'Cam A'), true);
 });
 
+const { readBrowserSources } = require('../lib/browser-sources');
+
+test('browser settings use bounded ordered batches and preserve the first successful match', async () => {
+  const inputs = Array.from({ length: 17 }, (_, i) => ({ inputName: String(i) }));
+  const calls = [];
+  const settings = { inputSettings: { url: 'http://relay.local/api/stream/phone' } };
+  const obs = {
+    async call(type) {
+      calls.push(type);
+      return type === 'GetInputList' ? { inputs } : settings;
+    },
+    async callBatch(requests, options) {
+      calls.push([requests.length, options]);
+      return requests.map(({ requestData }) => ({
+        requestStatus: { result: requestData.inputName !== '0' },
+        responseData: settings,
+      }));
+    },
+  };
+  const hosts = new Map(), proxies = new Map();
+  await readBrowserSources(obs, hosts, proxies);
+  const batch = [8, { executionType: 0, haltOnFailure: false }];
+  assert.deepEqual(calls, ['GetInputList', batch, batch, 'GetInputSettings']);
+  assert.equal(hosts.get('relay.local'), '1');
+  assert.equal(proxies.get('phone'), '1');
+});
+
+test('missing, rejected and incomplete batches fall back to individual settings reads', async () => {
+  for (const callBatch of [undefined, async () => { throw Error('unsupported'); }, async () => []]) {
+    const hosts = new Map();
+    const obs = {
+      callBatch,
+      async call(type, { inputName }) {
+        if (type === 'GetInputList') return { inputs: [{ inputName: 'gone' }, { inputName: 'ok' }] };
+        if (inputName === 'gone') throw Error('removed');
+        return { inputSettings: { url: 'http://phone.local' } };
+      },
+    };
+    await readBrowserSources(obs, hosts, new Map());
+    assert.equal(hosts.get('phone.local'), 'ok');
+  }
+});
+
 test('hostFromUrl returns a lowercased hostname', () => {
   assert.equal(hostFromUrl('http://Phone.Local:8080/stream'), 'phone.local');
   assert.equal(hostFromUrl('https://192.168.1.20/stream'), '192.168.1.20');
@@ -260,6 +304,19 @@ test('proxyDeviceIdFromUrl extracts device id from proxy stream URLs', () => {
   assert.equal(proxyDeviceIdFromUrl('invalid-url'), '');
   assert.equal(proxyDeviceIdFromUrl(''), '');
   assert.equal(proxyDeviceIdFromUrl(null), '');
+});
+
+test('auto-match skips empty and manual-only device lists, including missing records', () => {
+  const manual = { name: 'Pixel', sourceName: 'Wide' };
+  assert.equal(hasAutoMatchCandidate({}, SOURCE_NAME), false);
+  assert.equal(hasAutoMatchCandidate({ a: manual, b: null }, SOURCE_NAME), false);
+  for (const candidate of [
+    { name: 'Phone', sourceName: 'Phone' },
+    { sourceName: 'Custom fallback' },
+    { sourceName: 'Close', sourceNameAuto: true, lastSeen: 1 },
+  ]) {
+    assert.equal(hasAutoMatchCandidate({ a: manual, b: candidate }, 'Custom fallback'), true);
+  }
 });
 
 test('isDefaultSourceName treats blank, device-name, and fallback names as default', () => {
@@ -532,6 +589,39 @@ test('getStaleDeviceIds removes only devices beyond the GC age', () => {
 test('getStaleDeviceIds tolerates missing device maps and invalid timestamps', () => {
   assert.deepEqual(getStaleDeviceIds(null, 10000, 3000), []);
   assert.deepEqual(getStaleDeviceIds({ invalid: { lastSeen: 'never' } }, 10000, 3000), []);
+});
+
+test('admin diagnostics run only for current subscribers', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = [];
+  const stream = require('../lib/admin-state').createAdminState(
+    () => new Promise(resolve => pending.push(resolve))
+  );
+  const messages = [];
+  const first = { write: data => messages.push(data) };
+  const second = { write: data => messages.push(data) };
+  stream.publish();
+  t.mock.timers.tick(100);
+  assert.equal(pending.length, 0);
+  stream.add(first);
+  stream.publish();
+  stream.remove(first);
+  t.mock.timers.tick(100);
+  assert.equal(pending.length, 1);
+  stream.add(second);
+  pending.shift()({ scene: 'old' });
+  await Promise.resolve();
+  assert.equal(messages.length, 0);
+  pending.shift()({ scene: 'live' });
+  await Promise.resolve();
+  assert.match(messages[0], /"scene":"live"/);
+  stream.add(first);
+  assert.equal(messages[1], messages[0]);
+  stream.remove(second);
+  stream.remove(first);
+  stream.add(second);
+  assert.equal(messages.length, 2);
+  assert.equal(pending.length, 1);
 });
 
 test('scene reads share a pending call per name and expire 750ms after completion', async () => {

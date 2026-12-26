@@ -11,8 +11,8 @@ const {
   getTallyState,
   hostFromUrl,
   sanitizeDeviceUrl,
-  proxyDeviceIdFromUrl,
   isDefaultSourceName,
+  hasAutoMatchCandidate,
   getDeviceSourceName,
   getDeviceAgeMs,
   isDeviceFresh,
@@ -23,12 +23,14 @@ const {
 } = require('./lib/pure');
 const { publishRelayService } = require('./lib/discovery');
 const { createDeviceStore } = require('./lib/device-store');
+const { readBrowserSources } = require('./lib/browser-sources');
 const { createSceneItemCache, decideTally, sendTally } = require('./lib/tally');
 
 const OBS_ADDRESS = process.env.OBS_ADDRESS || 'ws://localhost:4455';
 const OBS_PASSWORD = process.env.OBS_PASSWORD || '';
 const SOURCE_NAME = process.env.SOURCE_NAME || 'Browser Full';
 const POLL_ON_START = process.env.POLL_ON_START !== 'false';
+const LOG_HEARTBEATS = process.env.RELAY_LOG_HEARTBEATS === 'true';
 const DEVICE_STALE_MS = Number(process.env.DEVICE_STALE_MS || 10000);
 const DEVICE_GC_AGE_MS = Number(process.env.DEVICE_GC_AGE_MS || 300000); // 5min, remove if no ping
 
@@ -195,32 +197,13 @@ async function collectDiagnostics() {
   };
 }
 
-// ponytail: 50ms debounce, no async queue
-let adminStateDebounce = null;
-function publishAdminState() {
-  if (adminStateDebounce) clearTimeout(adminStateDebounce);
-  adminStateDebounce = setTimeout(async () => {
-    adminStateDebounce = null;
-    try {
-      const diagnostics = await collectDiagnostics();
-      lastAdminState = {...diagnostics, publishedAt: Date.now()};
-      const payload = `event: state\nid: ${lastAdminState.publishedAt}\ndata: ${JSON.stringify(lastAdminState)}\n\n`;
-      for (const client of adminClients) {
-        if (client.destroyed) { adminClients.delete(client); continue; }
-        try { client.write(payload); } catch (_) { adminClients.delete(client); }
-      }
-    } catch (error) {
-      console.warn('publishAdminState error', error.message || error);
-    }
-  }, 50);
-}
+const { createAdminState } = require('./lib/admin-state');
+const { add: addAdmin, remove: removeAdmin, publish: publishAdminState } = createAdminState(collectDiagnostics);
 
 const obs = new OBSWebSocket();
 let programScene = null;
 let previewScene = null;
 let connected = false;
-const adminClients = new Set();
-let lastAdminState = null;
 
 // ponytail: tally pushed via WebSocket instead of HTTP — persistent phone→relay connection
 function pushTallyViaWs(device, state) {
@@ -267,21 +250,7 @@ async function getBrowserSourceMappings() {
     const proxyIds = new Map();
     let ok = true;
     try {
-      const list = await obs.call('GetInputList', { inputKind: 'browser_source' });
-      for (const input of (list && list.inputs) || []) {
-        const inputName = input && input.inputName;
-        if (!inputName) continue;
-        try {
-          const settings = await obs.call('GetInputSettings', { inputName });
-          const rawUrl = settings && settings.inputSettings && settings.inputSettings.url;
-          const proxyId = proxyDeviceIdFromUrl(rawUrl);
-          if (proxyId && !proxyIds.has(proxyId)) proxyIds.set(proxyId, inputName);
-          const host = hostFromUrl(rawUrl);
-          if (host && !hosts.has(host)) hosts.set(host, inputName); // first input wins per host
-        } catch (err) {
-          console.warn('GetInputSettings failed');
-        }
-      }
+      await readBrowserSources(obs, hosts, proxyIds);
     } catch (err) {
       ok = false;
       console.warn('GetInputList failed', err.message || err);
@@ -331,6 +300,11 @@ async function evaluateTally() {
     return;
   }
   if (!connected) return;
+  // The first phone triggers a fresh evaluation when its socket joins.
+  if (phoneSockets.size === 0) {
+    void publishAdminState('tally');
+    return;
+  }
   evaluating = true;
   try {
     if (!programScene) {
@@ -382,6 +356,9 @@ async function autoMatchDeviceSources() {
     autoMatchQueued = true;
     return;
   }
+  // Manual source names never use OBS mappings. Re-read devices after the
+  // await below because heartbeats may replace records during discovery.
+  if (!hasAutoMatchCandidate(devices, SOURCE_NAME)) return;
   autoMatchInFlight = true;
   let changed = false;
   try {
@@ -576,13 +553,7 @@ function startAdmin(){
       'X-Accel-Buffering': 'no',
     });
     res.write('\n');
-    adminClients.add(res);
-
-    if (lastAdminState) {
-      res.write(`event: state\nid: ${lastAdminState.publishedAt}\ndata: ${JSON.stringify(lastAdminState)}\n\n`);
-    } else {
-      void publishAdminState('client-connect');
-    }
+    addAdmin(res);
 
     const heartbeat = setInterval(() => {
       try {
@@ -594,7 +565,7 @@ function startAdmin(){
 
     req.on('close', () => {
       clearInterval(heartbeat);
-      adminClients.delete(res);
+      removeAdmin(res);
     });
   });
   app.get('/api/devices', (req,res)=>{
@@ -617,7 +588,7 @@ function startAdmin(){
     const validation = validateDevicePayload(payload, { requireUrl: true });
     if (!validation.ok) return res.status(400).json({ error: validation.error });
     const device = upsertDevice(payload);
-    console.log('PING device', device.id);
+    if (LOG_HEARTBEATS) console.log('PING device', device.id);
     scheduleAutoMatch();
     void evaluateTally();
     void publishAdminState('ping');
