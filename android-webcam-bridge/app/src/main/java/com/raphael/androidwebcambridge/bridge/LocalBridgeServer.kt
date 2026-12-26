@@ -117,7 +117,7 @@ class LocalBridgeServer(
     }
 
     // ponytail: shared audio bus, synchronized broadcast to all SSE clients
-    private fun broadcastAudio(data: ByteArray) {
+    fun broadcastPhoneAudio(data: ByteArray) {
         val b64 = Base64.encodeToString(data, Base64.NO_WRAP)
         synchronized(audioClients) {
             val itr = audioClients.iterator()
@@ -132,11 +132,6 @@ class LocalBridgeServer(
                 }
             }
         }
-    }
-
-    // phone-recorded audio → browser SSE clients
-    fun broadcastPhoneAudio(data: ByteArray) {
-        broadcastAudio(data)
     }
 
     fun updateState(state: BridgeState) {
@@ -304,8 +299,18 @@ class LocalBridgeServer(
                         output.flush()
                         synchronized(audioClients) { audioClients.add(output) }
                         try {
-                            while (socket.isConnected && !socket.isClosed && scope.isActive) delay(500)
-                        } catch (_: Exception) {
+                            // A peer closing an idle SSE stream doesn't clear Socket.isConnected.
+                            // Comment frames detect disconnects without generating audio events.
+                            while (scope.isActive) {
+                                delay(2_000L)
+                                synchronized(audioClients) {
+                                    if (output !in audioClients) return@use
+                                    output.write(": keepalive\n\n".toByteArray())
+                                    output.flush()
+                                }
+                            }
+                        } catch (_: java.io.IOException) {
+                            // A disconnected browser is normal.
                         } finally {
                             synchronized(audioClients) { audioClients.remove(output) }
                         }
@@ -347,7 +352,6 @@ class LocalBridgeServer(
             while (socket.isConnected && !socket.isClosed && scope.isActive) {
                 val sequence = frameSequence.get()
                 if (sequence == lastSentSequence) {
-                    // ponytail: no new frame — brief poll, no write
                     delay(2L)
                     continue
                 }

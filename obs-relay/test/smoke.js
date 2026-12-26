@@ -1,4 +1,6 @@
 // Smoke test for relay readiness, registration, and reported RTT-derived latency.
+const fs = require('node:fs');
+const os = require('node:os');
 const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -9,9 +11,16 @@ const PORT = 3001;
 const READY_TIMEOUT_MS = 10000;
 const READY_POLL_MS = 100;
 
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'churchcam-smoke-'));
 const relay = spawn('node', [path.join(__dirname, '..', 'relay.js')], {
   stdio: ['ignore', 'pipe', 'pipe'],
-  env: { ...process.env, ADMIN_PORT: String(PORT), POLL_ON_START: 'false', RELAY_AUTH_TOKEN: 'smoke-relay-token' },
+  env: {
+    ...process.env,
+    ADMIN_PORT: String(PORT),
+    POLL_ON_START: 'false',
+    RELAY_AUTH_TOKEN: 'smoke-relay-token',
+    RELAY_DEVICES_FILE: path.join(tempDir, 'devices.json'),
+  },
 });
 
 let stdout = '';
@@ -29,7 +38,6 @@ function finish(code) {
 
   if (relay.exitCode !== null || relay.signalCode !== null) {
     process.exit(code);
-    return;
   }
 
   const timer = setTimeout(() => process.exit(code), 2000);
@@ -65,6 +73,7 @@ process.on('exit', () => {
   try {
     if (relay.exitCode === null && relay.signalCode === null) relay.kill();
   } catch (_) { /* already gone */ }
+  fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
 function delay(ms) {
@@ -86,6 +95,16 @@ function openTallySocket(deviceId) {
   });
 }
 
+function expectClose(ws, expectedCode) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timed out waiting for close ' + expectedCode)), 3000);
+    ws.once('close', (code) => {
+      clearTimeout(timer);
+      if (code !== expectedCode) reject(new Error(`expected close ${expectedCode}, got ${code}`));
+      else resolve();
+    });
+  });
+}
 function expectRejectedTallySocket(deviceId, token = 'wrong-token') {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://${HOST}:${PORT}/tally`);
@@ -312,25 +331,31 @@ async function main() {
   console.log('PASS: multiple devices remain independently registered');
 
   const firstSocket = await openTallySocket(registeredId);
+  const [replacementSocket] = await Promise.all([
+    openTallySocket(registeredId),
+    expectClose(firstSocket, 4001),
+  ]);
   const secondDeviceId = JSON.parse(secondReg.body).id;
   const secondDeviceSocket = await openTallySocket(secondDeviceId);
-  const audioOne = new Promise((resolve) => firstSocket.once('message', (data) => resolve(JSON.parse(data.toString()))));
+  const audioOne = new Promise((resolve) => replacementSocket.once('message', (data) => resolve(JSON.parse(data.toString()))));
   const audioTwo = new Promise((resolve) => secondDeviceSocket.once('message', (data) => resolve(JSON.parse(data.toString()))));
   const audio = await request('POST', '/api/audio/broadcast', { data: 'c21wZQ==' });
   if (audio.statusCode !== 200 || JSON.parse(audio.body).sent !== 2) throw new Error(`audio broadcast did not reach both devices: ${audio.body}`);
   if ((await audioOne).type !== 'audio' || (await audioTwo).type !== 'audio') throw new Error('audio broadcast payload was not delivered');
   console.log('PASS: authenticated audio broadcast reaches all connected devices');
-  secondDeviceSocket.close();
+  console.log('PASS: authenticated tally replacement closes the old socket and receives audio');
 
-  const replacementSocket = await openTallySocket(registeredId);
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('old tally socket was not replaced')), 3000);
-    firstSocket.once('close', () => { clearTimeout(timer); resolve(); });
-  });
-  if (firstSocket.readyState !== WebSocket.CLOSED) throw new Error('old tally socket was not closed by replacement');
-  console.log('PASS: authenticated tally replacement closes the old socket without removing the new mapping');
-  firstSocket.close();
-  replacementSocket.close();
+  const rejected = expectClose(secondDeviceSocket, 1008);
+  secondDeviceSocket.send(JSON.stringify({ type: 'auth', deviceId: registeredId, token: 'smoke-relay-token' }));
+  await rejected;
+  console.log('PASS: an authenticated socket cannot switch devices');
+
+  const [deleted] = await Promise.all([
+    request('DELETE', '/api/devices/' + registeredId),
+    expectClose(replacementSocket, 4002),
+  ]);
+  if (deleted.statusCode !== 200) throw new Error('device deletion failed');
+  console.log('PASS: deleting a device closes its tally socket');
 
   finish(0);
 }

@@ -175,7 +175,6 @@ class RelayManager(
 
     fun trySsidCache(): Boolean {
         val key = getNetworkFingerprint()
-        if (key.isBlank()) return false
         val cachedHost = getCachedRelayHost(key) ?: return false
         setRelayHost(cachedHost)
         return true
@@ -348,7 +347,7 @@ class RelayManager(
                 lastError = e.message ?: "Unknown error"
                 if (attempt < 2) delay(1500L)
             }
-            if (ok) break
+            if (ok) return
         }
         lastError?.let {
             if (hostOverride == null) {

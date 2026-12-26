@@ -62,11 +62,9 @@ function hasWebSocketAuth(msg) {
   return RELAY_ALLOW_INSECURE || tokenMatches(msg.token);
 }
 
-// devices store
-const DEVICES_FILE = path.join(__dirname, 'devices.json');
+const DEVICES_FILE = process.env.RELAY_DEVICES_FILE || path.join(__dirname, 'devices.json');
 const deviceStore = createDeviceStore(DEVICES_FILE);
 let devices = {};
-function loadDevices(){ devices = deviceStore.load(); }
 function saveDevices(){
   try { deviceStore.save(devices); }
   catch (e) { console.warn('failed to save devices', e.message); }
@@ -245,10 +243,6 @@ const sceneItemCache = new Map(); // sceneName → { items, at }
 
 function invalidateSceneCache(sceneName) {
   if (sceneName) sceneItemCache.delete(sceneName);
-}
-
-function clearSceneItemCache() {
-  sceneItemCache.clear();
 }
 
 async function getSceneItemsCached(sceneName) {
@@ -458,7 +452,7 @@ async function connectOnce() {
   await obs.connect(url, OBS_PASSWORD || undefined);
   console.log('Connected to OBS');
   connected = true;
-  clearSceneItemCache(); // ponytail: never reuse items from a previous OBS session
+  sceneItemCache.clear(); // ponytail: never reuse items from a previous OBS session
   clearBrowserSourceCache(); // fresh input list after every (re)connect
   await autoMatchDeviceSources();
 
@@ -490,18 +484,15 @@ function installEventHandlers() {
     await evaluateTally();
   });
 
-  obs.on('SceneItemCreated', async (event) => {
+  function onSceneItemChanged(event) {
     invalidateSceneCache(event.sceneName);
-    await evaluateTally();
-  });
-
-  obs.on('SceneItemRemoved', async (event) => {
-    invalidateSceneCache(event.sceneName);
-    await evaluateTally();
-  });
+    return evaluateTally();
+  }
+  obs.on('SceneItemCreated', onSceneItemChanged);
+  obs.on('SceneItemRemoved', onSceneItemChanged);
 
   obs.on('SceneItemListReindexed', async () => {
-    clearSceneItemCache();
+    sceneItemCache.clear();
     await evaluateTally();
   });
 
@@ -512,24 +503,21 @@ function installEventHandlers() {
 
   // Browser source list/URLs changed — drop the host cache. A new or renamed
   // input may also be the one a waiting phone should auto-match to.
-  obs.on('InputCreated', () => {
+  function onInputChanged() {
     clearBrowserSourceCache();
     scheduleAutoMatch();
-  });
+  }
+  obs.on('InputCreated', onInputChanged);
+  obs.on('InputNameChanged', onInputChanged);
 
   obs.on('InputRemoved', () => {
     clearBrowserSourceCache();
   });
 
-  obs.on('InputNameChanged', () => {
-    clearBrowserSourceCache();
-    scheduleAutoMatch();
-  });
-
   obs.on('ConnectionClosed', (_data) => {
     console.log('OBS connection closed');
     connected = false;
-    clearSceneItemCache();
+    sceneItemCache.clear();
     clearBrowserSourceCache();
     void publishAdminState('disconnected');
   });
@@ -556,13 +544,18 @@ setInterval(() => {
   }
 }, WS_PING_INTERVAL);
 
+function removeDevice(id) {
+  delete devices[id];
+  const socket = phoneSockets.get(id);
+  phoneSockets.delete(id);
+  socket?.close(4002, 'device removed');
+}
 // ponytail: GC stale device entries every 60s — phone may have been shut down without de-registering
 setInterval(() => {
   const now = Date.now();
   let removed = 0;
   for (const id of getStaleDeviceIds(devices, now, DEVICE_GC_AGE_MS)) {
-    delete devices[id];
-    phoneSockets.delete(id);
+    removeDevice(id);
     removed++;
   }
   if (removed > 0) { saveDevices(); console.log('GC removed', removed, 'stale devices'); }
@@ -571,7 +564,7 @@ setInterval(() => {
 // --- Admin server (Express) + WebSocket server
 const express = require('express');
 function startAdmin(){
-  loadDevices();
+  devices = deviceStore.load();
   console.log('Loaded devices:', Object.keys(devices).length);
   const app = express();
   app.use(express.json({ limit: '1mb' }));
@@ -644,9 +637,8 @@ function startAdmin(){
     if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(id)) {
       return res.status(400).json({ error: 'invalid device id' });
     }
-    if (!devices[id]) return res.status(404).json({ error: 'device not found' });
-    delete devices[id];
-    phoneSockets.delete(id);
+    if (!Object.hasOwn(devices, id)) return res.status(404).json({ error: 'device not found' });
+    removeDevice(id);
     saveDevices();
     void evaluateTally();
     void publishAdminState('delete');
@@ -709,16 +701,13 @@ function startAdmin(){
     ws.on('message', (data) => {
       try {
         const msg = JSON.parse(data);
-        if (msg.type !== 'auth' || typeof msg.deviceId !== 'string' || !hasWebSocketAuth(msg)) {
-          ws.close(1008, 'authentication failed');
-          return;
-        }
-        if (!devices[msg.deviceId]) {
+        if (deviceId !== null || msg.type !== 'auth' || typeof msg.deviceId !== 'string' ||
+            !hasWebSocketAuth(msg) || !Object.hasOwn(devices, msg.deviceId)) {
           ws.close(1008, 'authentication failed');
           return;
         }
         const previous = phoneSockets.get(msg.deviceId);
-        if (previous && previous !== ws) previous.close(4001, 'replaced by newer connection');
+        previous?.close(4001, 'replaced by newer connection');
         clearTimeout(authTimeout);
         deviceId = msg.deviceId;
         phoneSockets.set(deviceId, ws);
@@ -778,7 +767,8 @@ async function connectLoop() {
   while (true) {
     try {
       await connectOnce();
-      await new Promise((resolve) => obs.once('ConnectionClosed', resolve));
+      // The close handler may already have run during the initial OBS queries.
+      if (connected) await new Promise((resolve) => obs.once('ConnectionClosed', resolve));
     } catch (e) {
       console.warn('OBS connect failed:', e.message || e);
     }
@@ -792,7 +782,6 @@ async function connectLoop() {
   }
 }
 
-// start admin UI
 startAdmin();
 
 // ponytail: UDP broadcast discovery — no deps, works on all Windows WiFi
