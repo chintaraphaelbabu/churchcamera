@@ -668,9 +668,11 @@ function startAdmin(){
       return res.status(400).json({ error: 'audio data must be valid bounded base64' });
     }
     let sent = 0;
+    let message;
     for (const ws of phoneSockets.values()) {
       if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'audio', data }));
+        message ??= JSON.stringify({ type: 'audio', data });
+        ws.send(message);
         sent++;
       }
     }
