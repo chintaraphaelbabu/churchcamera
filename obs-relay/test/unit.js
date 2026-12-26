@@ -199,6 +199,49 @@ test('summarizeSceneMatch accepts any enabled matching item', () => {
   assert.equal(summarizeSceneMatch(items, 'Cam A'), true);
 });
 
+const { readBrowserSources } = require('../lib/browser-sources');
+
+test('browser settings use bounded ordered batches and preserve the first successful match', async () => {
+  const inputs = Array.from({ length: 17 }, (_, i) => ({ inputName: String(i) }));
+  const calls = [];
+  const settings = { inputSettings: { url: 'http://relay.local/api/stream/phone' } };
+  const obs = {
+    async call(type) {
+      calls.push(type);
+      return type === 'GetInputList' ? { inputs } : settings;
+    },
+    async callBatch(requests, options) {
+      calls.push([requests.length, options]);
+      return requests.map(({ requestData }) => ({
+        requestStatus: { result: requestData.inputName !== '0' },
+        responseData: settings,
+      }));
+    },
+  };
+  const hosts = new Map(), proxies = new Map();
+  await readBrowserSources(obs, hosts, proxies);
+  const batch = [8, { executionType: 0, haltOnFailure: false }];
+  assert.deepEqual(calls, ['GetInputList', batch, batch, 'GetInputSettings']);
+  assert.equal(hosts.get('relay.local'), '1');
+  assert.equal(proxies.get('phone'), '1');
+});
+
+test('missing, rejected and incomplete batches fall back to individual settings reads', async () => {
+  for (const callBatch of [undefined, async () => { throw Error('unsupported'); }, async () => []]) {
+    const hosts = new Map();
+    const obs = {
+      callBatch,
+      async call(type, { inputName }) {
+        if (type === 'GetInputList') return { inputs: [{ inputName: 'gone' }, { inputName: 'ok' }] };
+        if (inputName === 'gone') throw Error('removed');
+        return { inputSettings: { url: 'http://phone.local' } };
+      },
+    };
+    await readBrowserSources(obs, hosts, new Map());
+    assert.equal(hosts.get('phone.local'), 'ok');
+  }
+});
+
 test('hostFromUrl returns a lowercased hostname', () => {
   assert.equal(hostFromUrl('http://Phone.Local:8080/stream'), 'phone.local');
   assert.equal(hostFromUrl('https://192.168.1.20/stream'), '192.168.1.20');
