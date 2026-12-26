@@ -485,8 +485,10 @@ function installEventHandlers() {
     await evaluateTally();
   });
 
-  obs.on('SceneItemListReindexed', async () => {
-    clearSceneItemCache();
+  obs.on('SceneItemListReindexed', async (event) => {
+    const sceneName = event?.sceneName;
+    if (typeof sceneName === 'string' && sceneName.length > 0) invalidateSceneCache(sceneName);
+    else clearSceneItemCache();
     await evaluateTally();
   });
 
