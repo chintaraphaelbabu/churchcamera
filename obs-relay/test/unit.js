@@ -23,7 +23,7 @@ const {
   validateDevicePayload,
 } = require('../lib/pure');
 const { publishRelayService } = require('../lib/discovery');
-const { decideTally, sendTally } = require('../lib/tally');
+const { createSceneItemCache, decideTally, sendTally } = require('../lib/tally');
 
 const SOURCE_NAME = 'Browser Full';
 
@@ -34,6 +34,35 @@ test('admin UI stores a token and sends bearer-authenticated requests', () => {
   assert.match(html, /authFetch\('\/api\/diagnostics'/);
   assert.match(html, /authFetch\('\/api\/audio\/broadcast'/);
   assert.match(html, /escapeHtml\(d\.sourceName/);
+});
+
+test('admin polling stops while hidden and refreshes immediately on return', () => {
+  const html = fs.readFileSync(require.resolve('../admin/index.html'), 'utf8');
+  const document = new EventTarget();
+  const elements = {};
+  document.getElementById = id => elements[id] ??= { addEventListener() {} };
+  const timers = new Set();
+  let requests = 0;
+  require('node:vm').runInNewContext(html.split('<script>')[1].split('</script>')[0], {
+    document,
+    window: new EventTarget(),
+    localStorage: { getItem() {}, setItem() {} },
+    fetch() { requests++; return new Promise(() => {}); },
+    setInterval(fn, ms) { assert.equal(ms, 10000); timers.add(fn); return fn; },
+    clearInterval(fn) { timers.delete(fn); },
+  });
+  assert.equal(requests, 1);
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  for (let i = 0; i < 6; i++) timers.forEach(fn => fn());
+  assert.equal(requests, 1);
+  elements.saveRelayToken.onclick();
+  assert.equal(requests, 2);
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(requests, 3);
+  timers.forEach(fn => fn());
+  assert.equal(requests, 4);
 });
 
 test('device store round trips atomically through temp file and rename', () => {
@@ -503,4 +532,39 @@ test('getStaleDeviceIds removes only devices beyond the GC age', () => {
 test('getStaleDeviceIds tolerates missing device maps and invalid timestamps', () => {
   assert.deepEqual(getStaleDeviceIds(null, 10000, 3000), []);
   assert.deepEqual(getStaleDeviceIds({ invalid: { lastSeen: 'never' } }, 10000, 3000), []);
+});
+
+test('scene reads share a pending call per name and expire 750ms after completion', async () => {
+  let time = 0;
+  const calls = [];
+  const cache = createSceneItemCache(async name => {
+    calls.push(name);
+    return [name];
+  }, () => time);
+  const reads = Array.from({ length: 10 }, () => cache.get('Main'));
+  time = 1000;
+  assert.deepEqual(await cache.get('Main'), ['Main']);
+  assert.deepEqual(await Promise.all(reads), Array(10).fill(['Main']));
+  assert.deepEqual(await cache.get('Other'), ['Other']);
+  time += 749;
+  await cache.get('Main');
+  assert.deepEqual(calls, ['Main', 'Other']);
+  time++;
+  await cache.get('Main');
+  assert.deepEqual(calls, ['Main', 'Other', 'Main']);
+});
+
+test('late scene replies cannot overwrite a newer scene or OBS session', async () => {
+  for (const reset of ['invalidate', 'clear']) {
+    const pending = [];
+    const cache = createSceneItemCache(() => new Promise(resolve => pending.push(resolve)), () => 0);
+    const old = cache.get('Main');
+    cache[reset]('Main');
+    const fresh = cache.get('Main');
+    pending[1](['new']);
+    await fresh;
+    pending[0](['old']);
+    await old;
+    assert.deepEqual(await cache.get('Main'), ['new']);
+  }
 });

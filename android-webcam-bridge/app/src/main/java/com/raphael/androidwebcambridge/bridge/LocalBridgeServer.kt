@@ -93,6 +93,8 @@ class LocalBridgeServer(
 
     companion object {
         private const val TAG = "LocalBridge"
+        private val mjpegPartPrefix = "--frame\r\nContent-Type: image/jpeg\r\n".toByteArray()
+        private val mjpegPartSuffix = "\r\n".toByteArray()
     }
 
     // ponytail: self-signed cert factory, user clicks through one-time browser warning
@@ -368,11 +370,10 @@ class LocalBridgeServer(
                 lastSentSequence = sequence
                 val frame = latestFrame.get()
                 if (frame.isNotEmpty()) {
-                    output.write("--frame\r\n".toByteArray())
-                    output.write("Content-Type: image/jpeg\r\n".toByteArray())
+                    output.write(mjpegPartPrefix)
                     output.write("Content-Length: ${frame.size}\r\n\r\n".toByteArray())
                     output.write(frame)
-                    output.write("\r\n".toByteArray())
+                    output.write(mjpegPartSuffix)
                     output.flush()
                 }
             }

@@ -336,14 +336,23 @@ function render(data) {
   }).join('');
 }
 
+// ── Diagnostics polling ────────────────
 function fetchData() {
   authFetch('/api/diagnostics').then(r => {
     if (r.status === 401) throw new Error('Enter a valid relay token');
     return r.json();
   }).then(render).catch(error => { connLabel.textContent = error.message || 'Relay unavailable'; });
 }
-setInterval(fetchData, 10000);
-fetchData();
+let diagnosticsTimer;
+function startPolling() {
+  fetchData();
+  if (!document.hidden) diagnosticsTimer = setInterval(fetchData, 10000);
+}
+document.addEventListener('visibilitychange', () => {
+  clearInterval(diagnosticsTimer);
+  if (!document.hidden) startPolling();
+});
+startPolling();
 
 // ── Director PTT (AudioWorklet with ScriptProcessor fallback) ─────
 let audioCtx = null, micStream = null, sending = Promise.resolve();

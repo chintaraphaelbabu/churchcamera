@@ -341,7 +341,9 @@ async function main() {
   const audioTwo = new Promise((resolve) => secondDeviceSocket.once('message', (data) => resolve(JSON.parse(data.toString()))));
   const audio = await request('POST', '/api/audio/broadcast', { data: 'c21wZQ==' });
   if (audio.statusCode !== 200 || JSON.parse(audio.body).sent !== 2) throw new Error(`audio broadcast did not reach both devices: ${audio.body}`);
-  if ((await audioOne).type !== 'audio' || (await audioTwo).type !== 'audio') throw new Error('audio broadcast payload was not delivered');
+  for (const message of await Promise.all([audioOne, audioTwo])) {
+    if (message.type !== 'audio' || message.data !== 'c21wZQ==') throw new Error('audio broadcast payload was not delivered intact');
+  }
   console.log('PASS: authenticated audio broadcast reaches all connected devices');
   console.log('PASS: authenticated tally replacement closes the old socket and receives audio');
 

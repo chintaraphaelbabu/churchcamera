@@ -23,7 +23,7 @@ const {
 } = require('./lib/pure');
 const { publishRelayService } = require('./lib/discovery');
 const { createDeviceStore } = require('./lib/device-store');
-const { decideTally, sendTally } = require('./lib/tally');
+const { createSceneItemCache, decideTally, sendTally } = require('./lib/tally');
 
 const OBS_ADDRESS = process.env.OBS_ADDRESS || 'ws://localhost:4455';
 const OBS_PASSWORD = process.env.OBS_PASSWORD || '';
@@ -237,22 +237,11 @@ async function getSceneItems(sceneName) {
   }
 }
 
-// ponytail: cache scene item lists — OBS event bursts reuse one call; 750ms TTL is only a safety net
-const SCENE_ITEM_CACHE_TTL_MS = 750;
-const sceneItemCache = new Map(); // sceneName → { items, at }
-
-function invalidateSceneCache(sceneName) {
-  if (sceneName) sceneItemCache.delete(sceneName);
-}
-
-async function getSceneItemsCached(sceneName) {
-  if (!sceneName) return [];
-  const cached = sceneItemCache.get(sceneName);
-  if (cached && Date.now() - cached.at < SCENE_ITEM_CACHE_TTL_MS) return cached.items;
-  const items = await getSceneItems(sceneName);
-  sceneItemCache.set(sceneName, { items, at: Date.now() });
-  return items;
-}
+const {
+  get: getSceneItemsCached,
+  invalidate: invalidateSceneCache,
+  clear: clearSceneItemCache,
+} = createSceneItemCache(getSceneItems);
 
 // ponytail: map browser-source (hostname | proxyDeviceId) -> inputName.
 // 5s TTL is only a safety net; OBS input events invalidate it immediately.
@@ -452,7 +441,7 @@ async function connectOnce() {
   await obs.connect(url, OBS_PASSWORD || undefined);
   console.log('Connected to OBS');
   connected = true;
-  sceneItemCache.clear(); // ponytail: never reuse items from a previous OBS session
+  clearSceneItemCache(); // ponytail: never reuse items from a previous OBS session
   clearBrowserSourceCache(); // fresh input list after every (re)connect
   await autoMatchDeviceSources();
 
@@ -491,8 +480,10 @@ function installEventHandlers() {
   obs.on('SceneItemCreated', onSceneItemChanged);
   obs.on('SceneItemRemoved', onSceneItemChanged);
 
-  obs.on('SceneItemListReindexed', async () => {
-    sceneItemCache.clear();
+  obs.on('SceneItemListReindexed', async (event) => {
+    const sceneName = event?.sceneName;
+    if (typeof sceneName === 'string' && sceneName.length > 0) invalidateSceneCache(sceneName);
+    else clearSceneItemCache();
     await evaluateTally();
   });
 
@@ -517,7 +508,7 @@ function installEventHandlers() {
   obs.on('ConnectionClosed', (_data) => {
     console.log('OBS connection closed');
     connected = false;
-    sceneItemCache.clear();
+    clearSceneItemCache();
     clearBrowserSourceCache();
     void publishAdminState('disconnected');
   });
@@ -660,9 +651,11 @@ function startAdmin(){
       return res.status(400).json({ error: 'audio data must be valid bounded base64' });
     }
     let sent = 0;
+    let message;
     for (const ws of phoneSockets.values()) {
       if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'audio', data }));
+        message ??= JSON.stringify({ type: 'audio', data });
+        ws.send(message);
         sent++;
       }
     }
