@@ -29,6 +29,7 @@ const OBS_ADDRESS = process.env.OBS_ADDRESS || 'ws://localhost:4455';
 const OBS_PASSWORD = process.env.OBS_PASSWORD || '';
 const SOURCE_NAME = process.env.SOURCE_NAME || 'Browser Full';
 const POLL_ON_START = process.env.POLL_ON_START !== 'false';
+const LOG_HEARTBEATS = process.env.RELAY_LOG_HEARTBEATS === 'true';
 const DEVICE_STALE_MS = Number(process.env.DEVICE_STALE_MS || 10000);
 const DEVICE_GC_AGE_MS = Number(process.env.DEVICE_GC_AGE_MS || 300000); // 5min, remove if no ping
 
@@ -595,7 +596,7 @@ function startAdmin(){
     const validation = validateDevicePayload(payload, { requireUrl: true });
     if (!validation.ok) return res.status(400).json({ error: validation.error });
     const device = upsertDevice(payload);
-    console.log('PING device', device.id);
+    if (LOG_HEARTBEATS) console.log('PING device', device.id);
     scheduleAutoMatch();
     void evaluateTally();
     void publishAdminState('ping');
