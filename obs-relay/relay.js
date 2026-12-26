@@ -13,6 +13,7 @@ const {
   sanitizeDeviceUrl,
   proxyDeviceIdFromUrl,
   isDefaultSourceName,
+  hasAutoMatchCandidate,
   getDeviceSourceName,
   getDeviceAgeMs,
   isDeviceFresh,
@@ -399,6 +400,9 @@ async function autoMatchDeviceSources() {
     autoMatchQueued = true;
     return;
   }
+  // Manual source names never use OBS mappings. Re-read devices after the
+  // await below because heartbeats may replace records during discovery.
+  if (!hasAutoMatchCandidate(devices, SOURCE_NAME)) return;
   autoMatchInFlight = true;
   let changed = false;
   try {
