@@ -265,11 +265,10 @@ class BridgeViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun setFocusPeakingEnabled(enabled: Boolean) {
-        cameraController.focusPeakingEnabled = enabled
-        if (!enabled) cameraController.focusPeakingBitmap = null
+        cameraController.focusPeaking.enabled = enabled
     }
 
-    val focusPeakingBitmap: Bitmap? get() = cameraController.focusPeakingBitmap
+    val focusPeakingBitmap: Bitmap? get() = cameraController.focusPeaking.bitmap
 
     fun focusAt(
         x: Float,

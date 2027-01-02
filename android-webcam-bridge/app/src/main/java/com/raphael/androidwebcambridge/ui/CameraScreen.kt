@@ -49,6 +49,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.raphael.androidwebcambridge.bridge.BridgeState
 import com.raphael.androidwebcambridge.bridge.BridgeViewModel
@@ -176,19 +177,20 @@ fun CameraScreen() {
         viewModel.bindCamera(previewView, lifecycleOwner)
     }
 
-    LaunchedEffect(focusPeakingEnabled) {
+    LaunchedEffect(focusPeakingEnabled, lifecycleOwner, viewModel) {
         viewModel.setFocusPeakingEnabled(focusPeakingEnabled)
-        if (!focusPeakingEnabled) {
-            focusPeakingBitmap.value = null
-        }
-    }
+        if (!focusPeakingEnabled) return@LaunchedEffect
 
-    // ponytail: poll focus peaking bitmap at ~12fps, frame already processed
-    LaunchedEffect(focusPeakingEnabled) {
-        while (isActive && focusPeakingEnabled) {
-            val bmp = viewModel.focusPeakingBitmap
-            focusPeakingBitmap.value = bmp?.takeIf { !it.isRecycled }?.asImageBitmap()
-            delay(83)
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                while (isActive) {
+                    val bmp = viewModel.focusPeakingBitmap
+                    focusPeakingBitmap.value = bmp?.takeIf { !it.isRecycled }?.asImageBitmap()
+                    delay(83)
+                }
+            } finally {
+                focusPeakingBitmap.value = null
+            }
         }
     }
 
