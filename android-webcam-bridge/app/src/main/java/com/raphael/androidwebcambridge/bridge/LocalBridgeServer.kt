@@ -2,12 +2,16 @@ package com.raphael.androidwebcambridge.bridge
 
 import android.util.Base64
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -21,8 +25,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ServerSocketFactory
 import javax.net.ssl.SSLContext
@@ -99,11 +103,14 @@ class LocalBridgeServer(
     private val listenerFactory = ServerSocketFactory.getDefault()
     private val secureListenerFactory = sslContext?.serverSocketFactory
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val latestFrame = AtomicReference(ByteArray(0))
+
+    // StateFlow conflates by equality. Give even a resubmitted buffer a new identity.
+    private class Submission(val bytes: ByteArray)
+
+    private val latestFrame = MutableStateFlow(Submission(ByteArray(0)))
+    private val mjpegSockets = ConcurrentHashMap.newKeySet<Socket>()
     private val activeConnections = AtomicInteger(0)
 
-    // ponytail: bumped on every submitFrame so clients only resend when a new frame lands
-    private val frameSequence = AtomicLong(0L)
     private val currentState = AtomicReference(BridgeState())
     private val activeClients = AtomicInteger(0)
 
@@ -148,8 +155,7 @@ class LocalBridgeServer(
     }
 
     fun submitFrame(frame: ByteArray) {
-        latestFrame.set(frame)
-        frameSequence.incrementAndGet()
+        latestFrame.value = Submission(frame)
     }
 
     fun start() {
@@ -180,6 +186,8 @@ class LocalBridgeServer(
         serverJob?.cancel()
         serverJob = null
         scope.cancel()
+        // Cancelling a collector alone cannot interrupt a blocking socket write.
+        mjpegSockets.forEach { socket -> runCatching { socket.close() } }
     }
 
     private suspend fun acceptClients(listener: ServerSocket?) {
@@ -323,15 +331,27 @@ class LocalBridgeServer(
                     delay(10)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "handleClient: ${e.message}")
         }
     }
 
-    private suspend fun writeMjpeg(
+    internal suspend fun writeMjpeg(
         socket: Socket,
         output: BufferedOutputStream,
     ) {
+        mjpegSockets.add(socket)
+        try {
+            scope.ensureActive()
+            streamMjpeg(socket, output)
+        } finally {
+            mjpegSockets.remove(socket)
+        }
+    }
+
+    private suspend fun streamMjpeg(socket: Socket, output: BufferedOutputStream) {
         output.write(
             (
                 "HTTP/1.1 200 OK\r\n" +
@@ -343,20 +363,10 @@ class LocalBridgeServer(
         )
         output.flush()
 
-        onConnectionStatusChanged(activeClients.incrementAndGet())
-
-        // ponytail: only send once per new frame, skip repeats, drop frames if client lags
-        var lastSentSequence = -1L
         try {
-            while (socket.isConnected && !socket.isClosed && scope.isActive) {
-                val sequence = frameSequence.get()
-                if (sequence == lastSentSequence) {
-                    // ponytail: no new frame — brief poll, no write
-                    delay(2L)
-                    continue
-                }
-                lastSentSequence = sequence
-                val frame = latestFrame.get()
+            onConnectionStatusChanged(activeClients.incrementAndGet())
+            latestFrame.takeWhile { socket.isConnected && !socket.isClosed && scope.isActive }.collect { submission ->
+                val frame = submission.bytes
                 if (frame.isNotEmpty()) {
                     output.write(mjpegPartPrefix)
                     output.write("Content-Length: ${frame.size}\r\n\r\n".toByteArray())
@@ -365,8 +375,6 @@ class LocalBridgeServer(
                     output.flush()
                 }
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "mjpeg loop: ${e.message}")
         } finally {
             onConnectionStatusChanged(activeClients.decrementAndGet())
         }
@@ -451,7 +459,7 @@ class LocalBridgeServer(
             try {
                 val inputStream = client.getInputStream()
                 while (socket.isConnected && !socket.isClosed && scope.isActive) {
-                    val frame = latestFrame.get()
+                    val frame = latestFrame.value.bytes
                     if (frame.isNotEmpty()) {
                         val payload = frame
                         val len = payload.size
