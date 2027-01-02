@@ -267,6 +267,8 @@ function fmtAge(ms) {
   return Math.round(m / 60) + 'h ago';
 }
 
+let previousCards = [];
+
 function render(data) {
   if (!data) return;
 
@@ -295,15 +297,10 @@ function render(data) {
   countLabel.textContent = list.length + ' camera' + (list.length !== 1 ? 's' : '');
   relayLabel.textContent = data.relayAddress ? data.relayAddress + ':' + location.port : '';
 
-  if (!list.length) {
-    grid.innerHTML = '<div class="empty"><h2>No cameras registered</h2><p>Phones appear here once they connect to the relay.</p></div>';
-    return;
-  }
-
-  grid.innerHTML = list.map(d => {
+  const cards = list.map(d => {
     const state    = d.state || 'IDLE';
     const fresh    = d.fresh !== false;
-    const cls      = fresh ? state : 'offline';
+    const cls      = fresh ? escapeHtml(state) : 'offline';
     const stateLabel = fresh ? (STATE_LABEL[state] || 'READY') : 'NO SIGNAL';
 
     const lat   = d.latencyMs;
@@ -317,8 +314,8 @@ function render(data) {
     // meta chips
     const chips = [];
     if (needsSource)  chips.push('<span class="chip warn">⚠ set source name</span>');
-    if (latStr)       chips.push('<span class="chip">' + latStr + '</span>');
-    if (bat)          chips.push('<span class="chip">' + bat + '</span>');
+    if (latStr)       chips.push('<span class="chip">' + escapeHtml(latStr) + '</span>');
+    if (bat)          chips.push('<span class="chip">' + escapeHtml(bat) + '</span>');
     if (!fresh && ageMs != null) chips.push('<span class="chip">' + fmtAge(ageMs) + '</span>');
 
     return `<div class="card ${cls}">
@@ -334,7 +331,20 @@ function render(data) {
     </div>
   </div>
 </div>`;
-  }).join('');
+  });
+  if (!cards.length) {
+    cards.push('<div class="empty"><h2>No cameras registered</h2><p>Phones appear here once they connect to the relay.</p></div>');
+  }
+
+  // Compare displayed values so heartbeats can advance without rebuilding cards.
+  if (cards.length !== previousCards.length || cards.every((html, i) => html !== previousCards[i])) {
+    grid.innerHTML = cards.join('');
+  } else {
+    cards.forEach((html, i) => {
+      if (html !== previousCards[i]) grid.children[i].outerHTML = html;
+    });
+  }
+  previousCards = cards;
 }
 
 // ── Diagnostics polling ────────────────
