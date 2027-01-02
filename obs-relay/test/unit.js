@@ -65,6 +65,95 @@ test('admin polling stops while hidden and refreshes immediately on return', () 
   assert.equal(requests, 4);
 });
 
+for (const worklet of [true, false]) {
+  test(`Director PTT keeps only live audio across stalls and releases (worklet=${worklet})`, async () => {
+    const html = fs.readFileSync(require.resolve('../admin/index.html'), 'utf8');
+    const posts = [];
+    const timers = new Set();
+    let emit, now = 0;
+    const page = {
+      document: { hidden: true, addEventListener() {}, getElementById: () => ({
+        addEventListener() {}, classList: { add() {}, remove() {} },
+      }) },
+      localStorage: { getItem: () => 'token' },
+      navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } },
+      AudioContext: class {
+        audioWorklet = worklet && { async addModule() {} };
+        async resume() {}
+        async close() {}
+        createMediaStreamSource() { return { connect() {} }; }
+        createScriptProcessor() {
+          emit = samples => this.onaudioprocess({ inputBuffer: { getChannelData: () => samples } });
+          return this;
+        }
+        connect() {}
+      },
+      AudioWorkletNode: class {
+        constructor() {
+          this.port = {};
+          emit = samples => this.port.onmessage({ data: samples });
+        }
+      },
+      Blob, URL, AbortController, btoa, performance: { now: () => now },
+      setTimeout(fn) { timers.add(fn); return fn; },
+      clearTimeout(fn) { timers.delete(fn); },
+      fetch(url, options) {
+        if (url === '/api/diagnostics') return new Promise(() => {});
+        const { signal, body, headers } = options;
+        return new Promise((resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason));
+          const sample = Buffer.from(JSON.parse(body).data, 'base64').readInt16LE();
+          posts.push({ sample, signal, resolve, reject, headers });
+        });
+      },
+    };
+    require('node:vm').runInNewContext(html.split('<script>')[1].split('</script>')[0], page);
+    const frame = id => Float32Array.of(id / 1024);
+    const flush = () => new Promise(resolve => setImmediate(resolve));
+    await page.startPtt();
+    for (let i = 1; i <= 216; i++) emit(frame(i));
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].headers.Authorization, 'Bearer token');
+    assert.equal(timers.size, 1);
+    timers.forEach(fn => fn());
+    await flush();
+    assert.ok(posts[0].signal.aborted);
+    assert.deepEqual(posts.map(p => p.sample), [48, 216 * 48]);
+    emit(frame(217));
+    posts[1].reject(new Error('offline'));
+    await flush();
+    assert.equal(posts[2].sample, 217 * 48);
+    emit(frame(218));
+    now += 200;
+    posts[2].resolve();
+    await flush();
+    assert.equal(posts.length, 3);
+
+    const oldEmit = emit;
+    emit(frame(219));
+    emit(frame(220));
+    page.stopPtt();
+    assert.ok(posts[3].signal.aborted);
+    await page.startPtt();
+    oldEmit(frame(221));
+    emit(frame(222));
+    await flush();
+    assert.deepEqual(posts.slice(3).map(p => p.sample), [219 * 48, 222 * 48]);
+    page.stopPtt();
+    await flush();
+    assert.equal(timers.size, 0);
+
+    let stopped = false;
+    page.navigator.mediaDevices.getUserMedia = async () => ({
+      getTracks: () => [{ stop() { stopped = true; } }],
+    });
+    const opening = page.startPtt();
+    page.stopPtt();
+    await opening;
+    assert.ok(stopped);
+  });
+}
+
 test('device store round trips atomically through temp file and rename', () => {
   const files = new Map();
   const calls = [];
