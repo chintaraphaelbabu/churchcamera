@@ -6,6 +6,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
 const { Bonjour } = require('bonjour-service');
+const { broadcastAudio } = require('./lib/audio');
 const {
   normalizeObsUrl,
   getTallyState,
@@ -625,15 +626,7 @@ function startAdmin(){
     if (!validBase64) {
       return res.status(400).json({ error: 'audio data must be valid bounded base64' });
     }
-    let sent = 0;
-    let message;
-    for (const ws of phoneSockets.values()) {
-      if (ws.readyState === WebSocket.OPEN) {
-        message ??= JSON.stringify({ type: 'audio', data });
-        ws.send(message);
-        sent++;
-      }
-    }
+    const sent = broadcastAudio(phoneSockets.values(), data);
     res.json({ ok: true, sent });
   });
 
