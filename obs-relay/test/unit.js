@@ -5,6 +5,24 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const WebSocket = require('ws');
 const { createDeviceStore } = require('../lib/device-store');
+const { broadcastAudio } = require('../lib/audio');
+
+test('Director Microphone skips congested phones and resumes with fresh audio only', () => {
+  const received = [];
+  const slow = { readyState: WebSocket.OPEN, bufferedAmount: 16384, send: msg => received.push(JSON.parse(msg)) };
+  const closed = { readyState: WebSocket.CLOSED, bufferedAmount: 0, send: assert.fail };
+  const healthy = [];
+  const fast = { readyState: WebSocket.OPEN, bufferedAmount: 0, send: msg => healthy.push(JSON.parse(msg)) };
+
+  assert.equal(broadcastAudio([slow, closed, fast], 'YQ=='), 1);
+  assert.deepEqual(healthy, [{ type: 'audio', data: 'YQ==' }]);
+  slow.bufferedAmount++;
+  assert.equal(broadcastAudio([slow, closed], 'Yg=='), 0);
+  assert.deepEqual(received, []);
+  slow.bufferedAmount = 0;
+  assert.equal(broadcastAudio([slow], 'Yw=='), 1);
+  assert.deepEqual(received, [{ type: 'audio', data: 'Yw==' }]);
+});
 
 const {
   normalizeObsUrl,
