@@ -170,8 +170,11 @@ class CameraSessionController(context: Context) {
         val preview = previewBuilder.build()
         val analysis = analysisBuilder.build()
 
+        // Each binding owns its scratch. The single-thread executor finishes JPEG compression
+        // before the next frame can overwrite it, even if the camera is rebound mid-encode.
+        val scratch = Nv21Scratch()
         analysis.setAnalyzer(analysisExecutor) { imageProxy ->
-            processImageProxy(imageProxy, onFrame, onFacesDetected)
+            processImageProxy(imageProxy, scratch, onFrame, onFacesDetected)
         }
 
         val selector =
@@ -252,13 +255,14 @@ class CameraSessionController(context: Context) {
     @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
     private fun processImageProxy(
         imageProxy: ImageProxy,
+        scratch: Nv21Scratch,
         onFrame: (ByteArray) -> Unit,
         onFacesDetected: (FaceDetectionResult) -> Unit,
     ) {
         val shouldDetect = imageProxy.image != null && activeCamera
         val rotationDegrees = imageProxy.imageInfo.rotationDegrees
         // ponytail: encode + close first; detection then works on the JPEG without holding the proxy
-        val frame = finishFrame(imageProxy, onFrame)
+        val frame = finishFrame(imageProxy, scratch, onFrame)
         if (!shouldDetect || frame == null) return
         // Detect every fifth frame; the follow crop is smoothed on every output frame.
         if (++faceDetectCounter % 5 != 0) return
@@ -267,6 +271,7 @@ class CameraSessionController(context: Context) {
 
     private fun finishFrame(
         imageProxy: ImageProxy,
+        scratch: Nv21Scratch,
         onFrame: (ByteArray) -> Unit,
     ): EncodedFrame? {
         val frame =
@@ -274,7 +279,7 @@ class CameraSessionController(context: Context) {
                 if (focusPeakingEnabled) {
                     focusPeakingBitmap = computeFocusPeaking(imageProxy)
                 }
-                imageProxy.toCroppedJpeg(settingsForFrame(activeSettings))
+                imageProxy.toCroppedJpeg(settingsForFrame(activeSettings), scratch)
             } catch (e: Exception) {
                 Log.w(TAG, "finishFrame: ${e.message}")
                 null
@@ -486,16 +491,11 @@ class CameraSessionController(context: Context) {
         return bmp
     }
 
-    private fun ImageProxy.toCroppedJpeg(settings: BridgeSettings): EncodedFrame {
-        val yBuffer = planes[0].buffer.apply { rewind() }
-        val vBuffer = planes[2].buffer
-
-        val ySize = yBuffer.remaining()
-        val vSize = vBuffer.remaining()
-        val nv21 = ByteArray(ySize + vSize)
-        yBuffer.get(nv21, 0, ySize)
-        vBuffer.get(nv21, ySize, vSize)
-
+    private fun ImageProxy.toCroppedJpeg(
+        settings: BridgeSettings,
+        scratch: Nv21Scratch,
+    ): EncodedFrame {
+        val nv21 = scratch.pack(planes[0].buffer, planes[2].buffer)
         val yuvImage = YuvImage(nv21, ImageFormat.NV21, width, height, null)
 
         // 1. Calculate the base 16:9 crop area
