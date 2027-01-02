@@ -5,8 +5,39 @@ import org.junit.Test
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 class LocalBridgeServerEndpointTest {
+    @Test
+    fun stopReleasesIdleMjpegClientWithoutAnotherFrame() {
+        val port = ServerSocket(0).use { it.localPort }
+        val counts = LinkedBlockingQueue<Int>()
+        val server = LocalBridgeServer(
+            port = port,
+            accessToken = "endpoint-secret",
+            onRemoteUpdate = {},
+            onConnectionStatusChanged = { counts.add(it) },
+            onServerError = {},
+        )
+        server.start()
+        try {
+            awaitServer(port)
+            Socket("127.0.0.1", port).use { socket ->
+                socket.soTimeout = 2_000
+                socket.getOutputStream().write(
+                    "GET /stream.mjpg?token=endpoint-secret HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray(),
+                )
+                assertTrue(counts.poll(2, TimeUnit.SECONDS) == 1)
+                server.stop()
+                assertTrue(counts.poll(2, TimeUnit.SECONDS) == 0)
+                assertTrue(socket.getInputStream().bufferedReader().readText().endsWith("boundary=frame\r\n\r\n"))
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
     @Test
     fun protectedRoutesRejectMalformedAndOversizedRequests() {
         val port = ServerSocket(0).use { it.localPort }
