@@ -24,7 +24,7 @@ const {
   validateDevicePayload,
 } = require('../lib/pure');
 const { publishRelayService } = require('../lib/discovery');
-const { createSceneItemCache, decideTally, sendTally } = require('../lib/tally');
+const { createSceneItemCache, decideTally, sendTally, requestTallyResync } = require('../lib/tally');
 
 const SOURCE_NAME = 'Browser Full';
 
@@ -114,6 +114,48 @@ test('sendTally delivers the public tally message over an in-process WebSocket',
   assert.deepEqual(await message, { type: 'tally', tallyState: 'PREVIEW', sourceName: 'Cam 1' });
   client.close();
   await new Promise((resolve) => server.close(resolve));
+});
+
+test('Tally follows state and resolved Source Name independently on each socket', () => {
+  const frames = [];
+  const ws = { readyState: WebSocket.OPEN, send: data => frames.push(JSON.parse(data)) };
+  const device = {};
+  assert.equal(sendTally(ws, device, 'IDLE', SOURCE_NAME), true);
+  device.sourceName = ' Browser Full ';
+  assert.equal(sendTally(ws, device, 'IDLE'), false);
+  device.sourceName = 'Cam 2';
+  assert.equal(sendTally(ws, device, 'IDLE'), true);
+  assert.equal(sendTally(ws, device, 'PROGRAM'), true);
+  ws.readyState = WebSocket.CLOSED;
+  assert.equal(sendTally(ws, device, 'PREVIEW'), false);
+  const replacement = { ...ws, readyState: WebSocket.OPEN };
+  assert.equal(sendTally(replacement, device, 'PROGRAM'), true);
+  assert.deepEqual(frames.map(f => [f.tallyState, f.sourceName]), [
+    ['IDLE', SOURCE_NAME], ['IDLE', 'Cam 2'], ['PROGRAM', 'Cam 2'], ['PROGRAM', 'Cam 2'],
+  ]);
+});
+
+test('overlapping Heartbeats resync only their own sockets once while OBS is pending', async () => {
+  const sockets = Array.from({ length: 3 }, () => ({ readyState: WebSocket.OPEN, send() {} }));
+  const evaluate = () => sockets.map(ws => sendTally(ws, {}, 'IDLE'));
+  assert.deepEqual(evaluate(), [true, true, true]);
+  const pending = Promise.resolve().then(evaluate);
+  requestTallyResync(sockets[0]);
+  requestTallyResync(sockets[1]);
+  assert.deepEqual(await pending, [true, true, false]);
+  assert.deepEqual(evaluate(), [false, false, false]);
+});
+
+test('pending writes suppress duplicates and only a failed latest write needs retry', () => {
+  const callbacks = [];
+  const ws = { readyState: WebSocket.OPEN, send: (_, done) => callbacks.push(done) };
+  sendTally(ws, {}, 'IDLE');
+  assert.equal(sendTally(ws, {}, 'IDLE'), false);
+  assert.equal(sendTally(ws, {}, 'PROGRAM'), true);
+  callbacks[0](new Error('old write failed'));
+  assert.equal(sendTally(ws, {}, 'PROGRAM'), false);
+  callbacks[1](new Error('latest write failed'));
+  assert.equal(sendTally(ws, {}, 'PROGRAM'), true);
 });
 
 test('buildRegistrationHeartbeatPayload selects the shared device fields', () => {

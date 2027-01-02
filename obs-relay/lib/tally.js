@@ -32,14 +32,25 @@ function decideTally(programItems, previewItems, sourceName) {
   return 'IDLE';
 }
 
+const lastTally = new WeakMap();
+
+function requestTallyResync(ws) {
+  lastTally.delete(ws);
+}
+
 function sendTally(ws, device, state, fallbackSourceName) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-  ws.send(JSON.stringify({
-    type: 'tally',
-    tallyState: state,
-    sourceName: getDeviceSourceName(device, fallbackSourceName),
-  }));
+  const sourceName = getDeviceSourceName(device, fallbackSourceName);
+  const previous = lastTally.get(ws);
+  if (previous?.tallyState === state && previous.sourceName === sourceName) return false;
+
+  const frame = { type: 'tally', tallyState: state, sourceName };
+  ws.send(JSON.stringify(frame), (error) => {
+    // An older write can fail after a newer frame was queued.
+    if (error && lastTally.get(ws) === frame) lastTally.delete(ws);
+  });
+  lastTally.set(ws, frame);
   return true;
 }
 
-module.exports = { createSceneItemCache, decideTally, sendTally };
+module.exports = { createSceneItemCache, decideTally, sendTally, requestTallyResync };
