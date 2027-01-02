@@ -31,6 +31,8 @@ Each device stores its own `sourceName`. The relay auto-matches a phone to an OB
 6. The relay also accepts authenticated `POST /api/register` and `POST /api/ping`; the phone heartbeats every 10 seconds. A heartbeat that only sends the Android model does not overwrite an auto-matched source name.
 7. The relay advertises its HTTP endpoint as a DNS-SD `_churchcam._tcp.local` service using the configured admin port. Android discovers and resolves this service through the platform NSD API; UDP broadcast on port `9999` remains as a fallback.
 
+Each new socket receives the current Tally on its first evaluation. After that, the relay sends a frame when the Tally state or Source Name changes. A Heartbeat also refreshes that phone's Tally so a manual override clears even when OBS stays unchanged.
+
 A device is considered stale after 10 seconds without a ping (`DEVICE_STALE_MS`). Devices are removed after 5 minutes without a ping (`DEVICE_GC_AGE_MS`).
 
 ## Admin UI

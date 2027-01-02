@@ -24,7 +24,7 @@ const {
 const { publishRelayService } = require('./lib/discovery');
 const { createDeviceStore } = require('./lib/device-store');
 const { readBrowserSources } = require('./lib/browser-sources');
-const { createSceneItemCache, decideTally, sendTally } = require('./lib/tally');
+const { createSceneItemCache, decideTally, sendTally, requestTallyResync } = require('./lib/tally');
 
 const OBS_ADDRESS = process.env.OBS_ADDRESS || 'ws://localhost:4455';
 const OBS_PASSWORD = process.env.OBS_PASSWORD || '';
@@ -593,6 +593,8 @@ function startAdmin(){
     const device = upsertDevice(payload);
     if (LOG_HEARTBEATS) console.log('PING device', device.id);
     scheduleAutoMatch();
+    // Restore this phone's Tally after a manual override, even if OBS work is in flight.
+    requestTallyResync(phoneSockets.get(device.id));
     void evaluateTally();
     void publishAdminState('ping');
     res.json({ok:true,id:device.id,lastSeen:device.lastSeen});
