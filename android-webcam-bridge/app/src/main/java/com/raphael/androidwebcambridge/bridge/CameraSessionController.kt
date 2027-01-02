@@ -97,7 +97,12 @@ class CameraSessionController(context: Context) {
     private var previewUseCase: Preview? = null
     private var previewView: PreviewView? = null
     private var activeSelector: CameraSelector? = null
+    internal val focusPeaking = FocusPeakingOverlay<Bitmap>()
     private var previewBound = false
+        set(value) {
+            field = value
+            focusPeaking.previewBound = value
+        }
     private var previewShouldBeActive = true
 
     @Volatile
@@ -105,12 +110,6 @@ class CameraSessionController(context: Context) {
 
     @Volatile
     private var faceFollowPaused = false
-
-    @Volatile
-    var focusPeakingEnabled: Boolean = false
-
-    @Volatile
-    var focusPeakingBitmap: Bitmap? = null
 
     @Volatile
     private var activeCamera = true
@@ -271,9 +270,7 @@ class CameraSessionController(context: Context) {
     ): EncodedFrame? {
         val frame =
             try {
-                if (focusPeakingEnabled) {
-                    focusPeakingBitmap = computeFocusPeaking(imageProxy)
-                }
+                focusPeaking.update { computeFocusPeaking(imageProxy) }
                 imageProxy.toCroppedJpeg(settingsForFrame(activeSettings))
             } catch (e: Exception) {
                 Log.w(TAG, "finishFrame: ${e.message}")
