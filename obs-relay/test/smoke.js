@@ -1,5 +1,6 @@
 // Smoke test for relay readiness, registration, and reported RTT-derived latency.
 const http = require('http');
+const fs = require('node:fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const WebSocket = require('ws');
@@ -310,6 +311,19 @@ async function main() {
   const listed = JSON.parse((await request('GET', '/api/devices')).body);
   if (!Array.isArray(listed) || listed.length < 2) throw new Error('multiple registered devices were not retained');
   console.log('PASS: multiple devices remain independently registered');
+
+  const heartbeats = await Promise.all(Array.from({ length: 16 }, (_, i) =>
+    request('POST', '/api/ping', { id: registeredId, url: device.url, rtt: 100 + i })));
+  const seen = heartbeats.map(({ statusCode, body }) => {
+    const reply = JSON.parse(body);
+    if (statusCode !== 200 || !reply.ok || reply.id !== registeredId || !Number.isFinite(reply.lastSeen)) {
+      throw new Error(`unexpected Heartbeat response: ${body}`);
+    }
+    return reply.lastSeen;
+  });
+  const persisted = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'devices.json'), 'utf8'));
+  if (persisted[registeredId]?.lastSeen !== Math.max(...seen)) throw new Error('stale Heartbeat on disk');
+  console.log('PASS: concurrent Heartbeats persist the latest record by response time');
 
   const firstSocket = await openTallySocket(registeredId);
   const secondDeviceId = JSON.parse(secondReg.body).id;

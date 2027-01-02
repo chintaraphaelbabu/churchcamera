@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const WebSocket = require('ws');
-const { createDeviceStore } = require('../lib/device-store');
+const { createDeviceStore, createHeartbeatSaver } = require('../lib/device-store');
 
 const {
   normalizeObsUrl,
@@ -80,6 +80,40 @@ test('device store round trips atomically through temp file and rename', () => {
   assert.equal(calls[0][0], 'write');
   assert.equal(calls[1][0], 'rename');
   assert.equal(calls[1][2], '/devices.json');
+});
+
+test('Heartbeats share one save per turn and commit the latest registry', async () => {
+  const devices = { removed: {}, phone: { lastSeen: 1 } };
+  const writes = [];
+  const heartbeat = createHeartbeatSaver(() => writes.push(structuredClone(devices)));
+  const first = heartbeat();
+  devices.phone.lastSeen = 2;
+  const second = heartbeat();
+  assert.equal(first, second);
+  assert.equal(writes.length, 0);
+
+  delete devices.removed;
+  devices.phone.sourceName = 'Auto-matched';
+  devices.registered = { lastSeen: 3 };
+  await first;
+  assert.deepEqual(writes, [devices]);
+
+  for (let i = 1; i <= 10; i++) {
+    devices.phone.lastSeen++;
+    await Promise.all(Array.from({ length: 100 }, heartbeat));
+    assert.equal(writes.length, i + 1);
+    assert.deepEqual(writes.at(-1), devices);
+  }
+});
+
+test('a failed Heartbeat save releases the batch for the next attempt', async () => {
+  let attempts = 0;
+  const heartbeat = createHeartbeatSaver(() => {
+    if (++attempts === 1) throw new Error('disk full');
+  });
+  await assert.rejects(Promise.all([heartbeat(), heartbeat()]), /disk full/);
+  await heartbeat();
+  assert.equal(attempts, 2);
 });
 
 test('device store cleans up a failed atomic write', () => {

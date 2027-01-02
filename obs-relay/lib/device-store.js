@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { setImmediate: nextTurn } = require('node:timers/promises');
 function createDeviceStore(file, fsModule = fs) {
   return {
     load() {
@@ -23,4 +24,16 @@ function createDeviceStore(file, fsModule = fs) {
   };
 }
 
-module.exports = { createDeviceStore };
+// Share one save attempt across Heartbeats received in the same I/O turn.
+// Always read the live registry at commit time, including intervening deletes.
+function createHeartbeatSaver(saveDevices) {
+  let pending;
+  return function saveHeartbeat() {
+    return pending ??= nextTurn().then(() => {
+      pending = undefined;
+      return saveDevices();
+    });
+  };
+}
+
+module.exports = { createDeviceStore, createHeartbeatSaver };

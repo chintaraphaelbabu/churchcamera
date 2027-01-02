@@ -22,7 +22,7 @@ const {
   validateDevicePayload,
 } = require('./lib/pure');
 const { publishRelayService } = require('./lib/discovery');
-const { createDeviceStore } = require('./lib/device-store');
+const { createDeviceStore, createHeartbeatSaver } = require('./lib/device-store');
 const { readBrowserSources } = require('./lib/browser-sources');
 const { createSceneItemCache, decideTally, sendTally } = require('./lib/tally');
 
@@ -73,6 +73,7 @@ function saveDevices(){
   try { deviceStore.save(devices); }
   catch (e) { console.warn('failed to save devices', e.message); }
 }
+const saveHeartbeat = createHeartbeatSaver(saveDevices);
 function upsertDevice(payload) {
   const now = Date.now();
   const incomingId = payload && payload.id ? String(payload.id) : null;
@@ -93,7 +94,6 @@ function upsertDevice(payload) {
     : { id: recordId };
 
   devices[recordId] = buildDeviceRecord(payload, previous, now, SOURCE_NAME);
-  saveDevices();
   return devices[recordId];
 }
 function serializeDevice(device) {
@@ -580,22 +580,25 @@ function startAdmin(){
     const validation = validateDevicePayload(payload, { requireUrl: true });
     if (!validation.ok) return res.status(400).json({ error: validation.error });
     const device = upsertDevice(payload);
+    saveDevices();
     console.log('REGISTER device', device.id);
     scheduleAutoMatch();
     void evaluateTally();
     void publishAdminState('register');
     res.json({ok:true,id:device.id});
   });
-  app.post('/api/ping', (req,res)=>{
+  app.post('/api/ping', async (req,res)=>{
     const payload = buildRegistrationHeartbeatPayload(req.body);
     const validation = validateDevicePayload(payload, { requireUrl: true });
     if (!validation.ok) return res.status(400).json({ error: validation.error });
     const device = upsertDevice(payload);
+    const saved = saveHeartbeat();
     if (LOG_HEARTBEATS) console.log('PING device', device.id);
     scheduleAutoMatch();
     void evaluateTally();
     void publishAdminState('ping');
-    res.json({ok:true,id:device.id,lastSeen:device.lastSeen});
+    await saved;
+    if (!res.destroyed) res.json({ok:true,id:device.id,lastSeen:device.lastSeen});
   });
   app.delete('/api/devices/:id', (req, res) => {
     const id = req.params.id;
