@@ -356,11 +356,43 @@ document.addEventListener('visibilitychange', () => {
 startPolling();
 
 // ── Director PTT (AudioWorklet with ScriptProcessor fallback) ─────
-let audioCtx = null, micStream = null, sending = Promise.resolve();
+let activePtt = null;
+
+async function drainPtt(session) {
+  while (session === activePtt && session.pending) {
+    const { pcm, captured } = session.pending;
+    session.pending = null;
+    // A frame lasts ~46 ms. Don't replay old speech if capture paused.
+    if (performance.now() - captured > 100) return;
+    const request = new AbortController();
+    session.request = request;
+    const timeout = setTimeout(() => request.abort(), 300);
+    try {
+      const data = btoa(String.fromCharCode(...new Uint8Array(pcm.buffer)));
+      await authFetch('/api/audio/broadcast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data }),
+        signal: request.signal,
+      });
+    } catch {
+      // A failed or timed-out frame is already obsolete. Continue with live audio.
+    } finally {
+      clearTimeout(timeout);
+      session.request = null;
+    }
+  }
+}
 
 function stopPtt() {
-  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
-  if (audioCtx)  { audioCtx.close().catch(() => {}); audioCtx = null; }
+  const session = activePtt;
+  activePtt = null;
+  if (session) {
+    session.pending = null;
+    session.request?.abort();
+    session.stream?.getTracks().forEach(t => t.stop());
+    session.context?.close().catch(() => {});
+  }
   pttBtn.classList.remove('active', 'error');
   pttBtn.textContent = 'Hold to talk';
   pttStatus.className = 'ptt-status';
@@ -368,11 +400,20 @@ function stopPtt() {
 }
 
 async function startPtt() {
-  if (micStream) return; // already open
+  if (activePtt) return;
+  const session = {};
+  activePtt = session;
   try {
-    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    audioCtx  = new AudioContext({ sampleRate: 44100 });
+    const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (session !== activePtt) {
+      micStream.getTracks().forEach(t => t.stop());
+      return;
+    }
+    session.stream = micStream;
+    const audioCtx = new AudioContext({ sampleRate: 44100 });
+    session.context = audioCtx;
     await audioCtx.resume();
+    if (session !== activePtt) return;
 
     pttBtn.classList.add('active');
     pttBtn.textContent = 'Speaking…';
@@ -382,17 +423,13 @@ async function startPtt() {
     const src = audioCtx.createMediaStreamSource(micStream);
 
     function sendPcm(float32) {
+      if (session !== activePtt) return;
       const pcm  = new Int16Array(float32.length);
       for (let i = 0; i < float32.length; i++)
         pcm[i] = Math.max(-32768, Math.min(32767, float32[i] * 32768 * 1.5));
-      const data = btoa(String.fromCharCode(...new Uint8Array(pcm.buffer)));
-      sending = sending.then(() =>
-        authFetch('/api/audio/broadcast', {
-          method: 'POST',
-          headers: authHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ data }),
-        })
-      ).catch(() => {});
+      // Keep only the newest waiting frame while a POST is in flight.
+      session.pending = { pcm, captured: performance.now() };
+      if (!session.request) drainPtt(session);
     }
 
     // Prefer AudioWorklet; ScriptProcessor only as last resort
@@ -413,8 +450,9 @@ async function startPtt() {
         registerProcessor('pcm-sender', PcmSender);
       `], { type: 'application/javascript' });
       const url = URL.createObjectURL(blob);
-      await audioCtx.audioWorklet.addModule(url);
-      URL.revokeObjectURL(url);
+      try { await audioCtx.audioWorklet.addModule(url); }
+      finally { URL.revokeObjectURL(url); }
+      if (session !== activePtt) return;
       const worklet = new AudioWorkletNode(audioCtx, 'pcm-sender');
       worklet.port.onmessage = e => sendPcm(e.data);
       src.connect(worklet);
@@ -426,6 +464,7 @@ async function startPtt() {
       sp.connect(audioCtx.destination);
     }
   } catch (err) {
+    if (session !== activePtt) return;
     console.error('PTT error', err);
     stopPtt();
     pttBtn.classList.add('error');
@@ -438,9 +477,14 @@ async function startPtt() {
   }
 }
 
-pttBtn.addEventListener('pointerdown', e => { e.preventDefault(); startPtt(); });
+pttBtn.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  pttBtn.setPointerCapture(e.pointerId);
+  startPtt();
+});
 pttBtn.addEventListener('pointerup',   stopPtt);
 pttBtn.addEventListener('pointercancel', stopPtt);
+pttBtn.addEventListener('lostpointercapture', stopPtt);
 </script>
 </body>
 </html>
